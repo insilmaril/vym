@@ -1807,6 +1807,10 @@ void Main::setupFileActions()
     connect(a, SIGNAL(triggered()), this, SLOT(fileImportMM()));
     fileImportMenu->addAction(a);
 
+    a = new QAction("OneNote..." + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileImportOneNote()));
+    fileImportMenu->addAction(a);
+
     a = new QAction(tr("Import Dir...", "Import Filters") + " " +
                         tr("(still experimental)"),
                     this);
@@ -4991,6 +4995,46 @@ void Main::fileImportMM()
                 currentMapEditor()->getModel()->setFilePath("");
             ++it;
         }
+    }
+}
+
+void Main::fileImportOneNote()
+{
+    QStringList filters;
+    filters << tr("OneNote files") + " (*.onepkg *.one)"
+            << tr("OneNote notebook package") + " (*.onepkg)"
+            << tr("OneNote section") + " (*.one)";
+
+    QFileDialog fd;
+    fd.setDirectory(lastMapDir);
+    fd.setFileMode(QFileDialog::ExistingFiles);
+    fd.setNameFilters(filters);
+    fd.setAcceptMode(QFileDialog::AcceptOpen);
+    fd.setWindowTitle(tr("Import") + " " + "OneNote");
+    fd.setLabelText(QFileDialog::Accept, tr("Import"));
+
+    if (fd.exec() != QDialog::Accepted)
+        return;
+
+    lastMapDir = fd.directory();
+    qApp->processEvents(); // close QFileDialog
+
+    foreach (QString fn, fd.selectedFiles()) {
+        // Import into new map, unless current map is still the default map
+        VymModel *m = currentModel();
+        if (!m || !m->isDefault()) {
+            fileNew();
+            m = currentModel();
+            if (!m)
+                return;
+        }
+
+        ImportOneNote im(m);
+        im.setFile(fn);
+        if (!im.transform())
+            QMessageBox::critical(
+                this, tr("Critical Import Error"),
+                tr("Could not import %1:\n\n%2").arg(fn, im.errorString()));
     }
 }
 

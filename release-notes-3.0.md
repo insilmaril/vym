@@ -90,6 +90,7 @@ Uwe Drechsel - July 2026
 ## Unreleased
 ### Features:
  * Slovenian translation by Matjaž Jeran 
+ * [#234](https://github.com/insilmaril/vym/issues/234) Import of Microsoft OneNote notebooks (.onepkg) and sections (.one), still experimental: sections, section groups, pages and subpages become branches, page content becomes notes
 
 ### Bugfixes
  * [#150](https://github.com/insilmaril/vym/issues/150) No more redundant overwrite confirmation on macOS when saving a map, saving an image or exporting; the manual confirmation is kept on Windows and Linux
