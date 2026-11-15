@@ -153,6 +153,7 @@ class Main : public QMainWindow {
     void fileImportFreemind();
     void fileImportIThoughts();
     void fileImportMM();
+    void fileImportOneNote();
     void fileImportDir();
     void fileExportAO();
     void fileExportASCII();

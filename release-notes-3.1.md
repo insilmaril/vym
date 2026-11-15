@@ -41,6 +41,15 @@ Thanks for using vym!
 
 Uwe Drechsel - July 2026
 
+## Version 3.0.503
+### Features
+ * [#234](https://github.com/insilmaril/vym/issues/234) Import of
+   Microsoft OneNote notebooks (.onepkg) and sections (.one), still
+   experimental: sections, section groups, pages and subpages become
+   branches, page content becomes notes
+
+### Bugfixes
+
 ## Version 3.0.502
 ### Features
  * [#221](https://github.com/insilmaril/vym/issues/221) The list of

@@ -11,6 +11,11 @@
 class VymModel;
 class BranchItem;
 
+namespace OneStore {
+class Reader;
+struct ExtendedGuid;
+} // namespace OneStore
+
 ///////////////////////////////////////////////////////////////////////
 
 class ImportBase {
@@ -50,6 +55,33 @@ class ImportFirefoxBookmarks : public ImportBase {
 class ImportMM : public ImportBase {
   public:
     bool transform();
+};
+
+///////////////////////////////////////////////////////////////////////
+class ImportOneNote : public ImportBase {
+  public:
+    ImportOneNote(VymModel *m);
+    bool transform();
+    QString errorString();
+
+  private:
+    bool unpackPackage(const QString &destPath);
+    QStringList tocOrder(const QDir &dir);
+    bool readNotebookDir(const QDir &dir, BranchItem *parent);
+    bool readSection(const QString &path, BranchItem *parent);
+    bool readPage(const OneStore::Reader &reader,
+                  const OneStore::ExtendedGuid &gosid, const QString &context,
+                  QStringList &outlines);
+    bool readOutlineElements(const OneStore::Reader &reader,
+                             const OneStore::ExtendedGuid &gosid,
+                             const QList<OneStore::ExtendedGuid> &ids,
+                             int depth, const QString &context,
+                             QStringList &lines);
+    BranchItem *addBranch(BranchItem *parent, const QString &heading);
+    void setNoteText(BranchItem *bi, const QString &text);
+    bool unknownElement(quint32 jcid, const QString &context);
+
+    QString errorStringInt;
 };
 
 #endif
