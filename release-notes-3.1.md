@@ -47,8 +47,13 @@ Uwe Drechsel - July 2026
    Microsoft OneNote notebooks (.onepkg) and sections (.one), still
    experimental: sections, section groups, pages and subpages become
    branches, page content becomes notes
+ * [#236](https://github.com/insilmaril/vym/issues/236) OneNote import:
+   notes are rich text with formatting, bullet and numbered lists and
+   tables, images become vym images. New script command
+   vym.importOneNote()
 
 ### Bugfixes
+ * Temporary directories of imports are removed again after import
 
 ## Version 3.0.502
 ### Features

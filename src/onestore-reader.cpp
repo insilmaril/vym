@@ -22,6 +22,7 @@ QString hex(quint64 v) { return QString("0x%1").arg(v, 0, 16); }
 const quint64 fileNodeListHeaderMagic = 0xA4567AB1F5F7F4C4ull;
 const quint64 fileNodeListFooterMagic = 0x8BC215C38233BA4Bull;
 const QUuid guidFileFormat("{109ADD3F-911B-49F5-A5D0-1791EDC8AED8}");
+const QUuid guidFileDataStoreObjectHeader("{BDE316E7-2665-4511-A4C4-8D4D0B7A9EAC}");
 
 // FileNode IDs ([MS-ONESTORE] 2.4.3)
 enum FileNodeId : quint32 {
@@ -54,6 +55,7 @@ enum FileNodeId : quint32 {
     ObjectInfoDependencyOverridesFND = 0x084,
     DataSignatureGroupDefinitionFND = 0x08C,
     FileDataStoreListReferenceFND = 0x090,
+    FileDataStoreObjectReferenceFND = 0x094,
     ObjectDeclaration2RefCountFND = 0x0A4,
     ObjectDeclaration2LargeRefCountFND = 0x0A5,
     ObjectGroupListReferenceFND = 0x0B0,
@@ -115,6 +117,15 @@ class Stream {
     {
         const char *p = ptr(n);
         return QByteArray(p, qsizetype(n));
+    }
+
+    QString stringInStorageBuffer()
+    {
+        // [MS-ONESTORE] 2.2.3: number of characters followed by UTF-16
+        quint32 cch = u32();
+        QByteArray ba = bytes(quint64(cch) * 2);
+        return QString::fromUtf16(
+            reinterpret_cast<const char16_t *>(ba.constData()), cch);
     }
 
     ChunkRef chunkRef64x32()
@@ -231,6 +242,16 @@ QList<ExtendedGuid> PropertySet::ids(quint32 id) const
     return v ? v->ids : QList<ExtendedGuid>();
 }
 
+QString PropertySet::string(quint32 id) const
+{
+    QByteArray ba = data(id);
+    QString s = QString::fromUtf16(
+        reinterpret_cast<const char16_t *>(ba.constData()), ba.size() / 2);
+    while (s.endsWith(QChar(0)))
+        s.chop(1);
+    return s;
+}
+
 ///////////////////////////////////////////////////////////////////////
 
 struct Reader::Private {
@@ -241,6 +262,7 @@ struct Reader::Private {
     QHash<quint32, quint32> listNodeCounts; // FileNodeListID -> committed nodes
     QHash<ExtendedGuid, ObjectSpace> spaces;
     QList<ExtendedGuid> spaceOrder;
+    QHash<QUuid, ChunkRef> fileDataStore; // guidReference -> FileDataStoreObject
 
     void readHeader(ChunkRef &transactionLog, ChunkRef &rootList);
     void readTransactionLog(ChunkRef fcr, quint32 transactions);
@@ -248,6 +270,7 @@ struct Reader::Private {
     ChunkRef readFileNodeChunkRef(Stream &s, quint8 stpFormat,
                                   quint8 cbFormat);
     void readRootList(ChunkRef fcr);
+    void readFileDataStoreList(ChunkRef fcr);
     ObjectSpace readObjectSpace(const ExtendedGuid &gosid, ChunkRef fcr);
     int readGlobalIdTable(const QList<FileNode> &nodes, int i,
                           GlobalIdTable &table, const GlobalIdTable &base);
@@ -432,7 +455,8 @@ void Reader::Private::readRootList(ChunkRef fcr)
             break;
         }
         case FileDataStoreListReferenceFND:
-            break; // Embedded files are not supported yet
+            readFileDataStoreList(n.ref);
+            break;
         default:
             fail(QString("Unknown FileNode %1 in root file node list")
                      .arg(hex(n.id)));
@@ -440,6 +464,16 @@ void Reader::Private::readRootList(ChunkRef fcr)
     }
     if (rootGosid.isNil())
         fail("No root object space found");
+}
+
+void Reader::Private::readFileDataStoreList(ChunkRef fcr)
+{
+    for (FileNode &n : readFileNodeList(fcr)) {
+        if (n.id != FileDataStoreObjectReferenceFND)
+            fail(QString("Unknown FileNode %1 in file data store list")
+                     .arg(hex(n.id)));
+        fileDataStore.insert(n.body.guid(), n.ref);
+    }
 }
 
 int Reader::Private::readGlobalIdTable(const QList<FileNode> &nodes, int i,
@@ -690,11 +724,17 @@ void Reader::Private::readObjectGroup(ChunkRef fcr, Revision &rev)
         }
         case ObjectDeclarationFileData3RefCountFND:
         case ObjectDeclarationFileData3LargeRefCountFND: {
-            // Images and embedded files are not supported yet
+            // Images and embedded files
             ExtendedGuid oid = resolveCompactId(n.body.u32(), table);
             Object o;
             o.jcid = n.body.u32();
             o.isFileData = true;
+            if (n.id == ObjectDeclarationFileData3RefCountFND)
+                n.body.u8(); // cRef
+            else
+                n.body.u32();
+            o.fileDataReference = n.body.stringInStorageBuffer();
+            o.fileExtension = n.body.stringInStorageBuffer();
             rev.objects[oid] = o;
             i++;
             break;
@@ -833,6 +873,7 @@ bool Reader::loadData(const QByteArray &data)
     d->spaceOrder.clear();
     d->listNodeCounts.clear();
     d->rootGosid = ExtendedGuid();
+    d->fileDataStore.clear();
 
     try {
         ChunkRef transactionLog, rootList;
@@ -879,6 +920,44 @@ const Object *Reader::rootObject(const ExtendedGuid &gosid, quint32 role) const
     if (!space || !space->roots.contains(role))
         return nullptr;
     return object(gosid, space->roots.value(role));
+}
+
+QByteArray Reader::fileData(const Object *o) const
+{
+    if (!o || !o->isFileData)
+        return QByteArray();
+
+    // References to the file data store look like "<ifndf>{GUID}".
+    // Other references ("<file>" for files in a onefiles folder,
+    // "<invfdo>" for invalid objects) are not supported.
+    const QString prefix("<ifndf>");
+    if (!o->fileDataReference.startsWith(prefix)) {
+        qWarning() << "OneStore::Reader: Unsupported file data reference"
+                   << o->fileDataReference;
+        return QByteArray();
+    }
+    QUuid guid(QStringView(o->fileDataReference).mid(prefix.length()));
+    auto it = d->fileDataStore.constFind(guid);
+    if (it == d->fileDataStore.constEnd()) {
+        qWarning() << "OneStore::Reader: Missing file data"
+                   << o->fileDataReference;
+        return QByteArray();
+    }
+
+    try {
+        // [MS-ONESTORE] 2.6.13 FileDataStoreObject
+        Stream s(&d->data, it.value().stp, it.value().cb);
+        if (s.guid() != guidFileDataStoreObjectHeader)
+            fail("Invalid FileDataStoreObject header");
+        quint64 cb = s.u64();
+        s.u32(); // unused
+        s.u64(); // reserved
+        return s.bytes(cb);
+    }
+    catch (const ParseError &e) {
+        qWarning() << "OneStore::Reader:" << e.message;
+        return QByteArray();
+    }
 }
 
 namespace {
@@ -941,7 +1020,11 @@ QString Reader::dump() const
              it != space.objects.constEnd(); ++it) {
             s += QString("  Object %1 jcid=%2%3\n")
                      .arg(it.key().toString(), hex(it.value().jcid),
-                          it.value().isFileData ? " (file data)" : "");
+                          it.value().isFileData
+                              ? QString(" (file data %1 %2)")
+                                    .arg(it.value().fileDataReference,
+                                         it.value().fileExtension)
+                              : QString());
             s += dumpPropertySet(it.value().props, "    ");
         }
     }

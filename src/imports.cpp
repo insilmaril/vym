@@ -2,6 +2,7 @@
 
 #include "attributeitem.h"
 #include "branchitem.h"
+#include "imageitem.h"
 #include "file.h"
 #include "mainwindow.h"
 #include "misc.h"
@@ -14,11 +15,16 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QStringDecoder>
+#include <QTextDocumentFragment>
+#include <QtEndian>
 
 #include <algorithm>
+#include <cstring>
 
 extern Main *mainWindow;
 extern QDir vymBaseDir;
+extern QDir tmpVymDir;
 
 ImportBase::ImportBase()
 {
@@ -41,7 +47,8 @@ ImportBase::~ImportBase()
 void ImportBase::init()
 {
     bool ok;
-    tmpDir.setPath(makeTmpDir(ok, "vym-import"));
+    // Create inside tmpVymDir, so that removeDir() cleans up later
+    tmpDir.setPath(makeTmpDir(ok, tmpVymDir.path(), "vym-import"));
     if (!tmpDir.exists() || !ok)
         QMessageBox::critical(
             0, QObject::tr("Error"),
@@ -326,47 +333,174 @@ namespace {
 
 using namespace OneStore;
 
-// Known OneNote elements, which are not imported yet. They are skipped with
-// a warning, while unknown elements cause the import to fail.
-bool isKnownUnsupported(quint32 jcid)
+QString jcidName(quint32 jcid)
 {
-    switch (jcid) {
-    case jcidImageNode:
-    case jcidTableNode:
-    case jcidEmbeddedFileNode:
-    case jcidNumberListNode:
-        return true;
+    return QString("0x%1").arg(jcid, 8, 16, QChar('0'));
+}
+
+// Windows-1252 characters 0x80-0x9F, which differ from Latin-1
+const char16_t cp1252High[32] = {
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+
+// Code page of TextExtendedAscii depends on language ID (LCID) of text
+int codePageForLanguage(quint32 lcid)
+{
+    switch (lcid & 0x3FF) { // Primary language
+    case 0x05: case 0x0E: case 0x15: case 0x18: case 0x1A: case 0x1B:
+    case 0x1C: case 0x24:
+        return 1250; // Central European
+    case 0x02: case 0x19: case 0x22: case 0x23: case 0x2F:
+        return 1251; // Cyrillic
+    case 0x08:
+        return 1253; // Greek
+    case 0x1F:
+        return 1254; // Turkish
+    case 0x0D:
+        return 1255; // Hebrew
+    case 0x01: case 0x20: case 0x29:
+        return 1256; // Arabic
+    case 0x25: case 0x26: case 0x27:
+        return 1257; // Baltic
+    case 0x2A:
+        return 1258; // Vietnamese
+    case 0x1E:
+        return 874; // Thai
     default:
-        return false;
+        return 1252; // Western
     }
 }
 
-QString unicodeString(const QByteArray &ba)
+QString decodeExtendedAscii(const QByteArray &ba, quint32 lcid)
 {
-    QString s = QString::fromUtf16(
-        reinterpret_cast<const char16_t *>(ba.constData()), ba.size() / 2);
-    while (s.endsWith(QChar(0)))
-        s.chop(1);
-    return s;
-}
+    int codePage = codePageForLanguage(lcid);
+    if (codePage != 1252) {
+        QStringDecoder decoder(QString("windows-%1").arg(codePage).toLatin1());
+        if (decoder.isValid())
+            return decoder.decode(ba);
+        qWarning() << "ImportOneNote: Code page" << codePage
+                   << "not available, using Windows-1252";
+    }
 
-QString richTextString(const PropertySet &ps)
-{
     QString s;
-    if (ps.has(RichEditTextUnicode))
-        s = unicodeString(ps.data(RichEditTextUnicode));
-    else
-        s = QString::fromLatin1(ps.data(TextExtendedAscii));
-    while (s.endsWith(QChar(0)))
-        s.chop(1);
-    // Vertical tab is used for soft line breaks
-    s.replace(QChar('\v'), QChar('\n'));
+    s.reserve(ba.size());
+    for (char c : ba) {
+        uchar u = uchar(c);
+        s += (u >= 0x80 && u < 0xA0) ? QChar(cp1252High[u - 0x80]) : QChar(u);
+    }
     return s;
 }
 
-QString jcidName(quint32 jcid) { return QString("0x%1").arg(jcid, 8, 16, QChar('0')); }
+QString cssColor(quint64 colorRef)
+{
+    // COLORREF is 0x00bbggrr
+    return QColor(colorRef & 0xFF, (colorRef >> 8) & 0xFF,
+                  (colorRef >> 16) & 0xFF)
+        .name();
+}
+
+// CSS for formatting of a paragraph style or text run
+QString styleCss(const PropertySet &ps, bool withFont)
+{
+    QStringList css;
+    if (ps.has(Bold) && ps.scalar(Bold))
+        css << "font-weight:600";
+    if (ps.has(Italic) && ps.scalar(Italic))
+        css << "font-style:italic";
+
+    QStringList decoration;
+    if (ps.has(Underline) && ps.scalar(Underline))
+        decoration << "underline";
+    if (ps.has(Strikethrough) && ps.scalar(Strikethrough))
+        decoration << "line-through";
+    if (!decoration.isEmpty())
+        css << "text-decoration:" + decoration.join(" ");
+
+    if (ps.has(Superscript) && ps.scalar(Superscript))
+        css << "vertical-align:super";
+    else if (ps.has(Subscript) && ps.scalar(Subscript))
+        css << "vertical-align:sub";
+
+    if (withFont) {
+        if (ps.has(Font))
+            css << QString("font-family:'%1'").arg(ps.string(Font));
+        if (ps.has(FontSize))
+            css << QString("font-size:%1pt").arg(ps.scalar(FontSize) / 2.0);
+    }
+    if (ps.has(FontColor) && ps.scalar(FontColor) != colorRefAuto)
+        css << "color:" + cssColor(ps.scalar(FontColor));
+    if (ps.has(Highlight) && ps.scalar(Highlight) != colorRefAuto)
+        css << "background-color:" + cssColor(ps.scalar(Highlight));
+
+    return css.join("; ");
+}
+
+QString withStyle(const QString &html, const QString &css)
+{
+    if (css.isEmpty() || html.isEmpty())
+        return html;
+    return QString("<span style=\"%1\">%2</span>").arg(css, html);
+}
 
 } // namespace
+
+/*! Collects HTML blocks (paragraphs, lists, tables) of a note. Consecutive
+    list items with the same format are merged into one list.  */
+class ImportOneNote::HtmlWriter {
+  public:
+    void block(const QString &html, bool empty = false)
+    {
+        closeList();
+        blocks.append(html);
+        emptyBlocks.append(empty);
+    }
+
+    void listItem(const QString &key, const QString &openTag,
+                  const QString &tag, const QString &itemHtml)
+    {
+        if (key != openKey) {
+            closeList();
+            blocks.append(openTag);
+            emptyBlocks.append(false);
+            openKey = key;
+            closeTag = QString("</%1>").arg(tag);
+        }
+        blocks.last() += "<li>" + itemHtml + "</li>";
+    }
+
+    QString finish()
+    {
+        closeList();
+        // Remove empty paragraphs at beginning and end
+        while (!blocks.isEmpty() && emptyBlocks.first()) {
+            blocks.removeFirst();
+            emptyBlocks.removeFirst();
+        }
+        while (!blocks.isEmpty() && emptyBlocks.last()) {
+            blocks.removeLast();
+            emptyBlocks.removeLast();
+        }
+        return blocks.join("\n");
+    }
+
+    bool isEmpty() const { return blocks.isEmpty(); }
+
+  private:
+    void closeList()
+    {
+        if (!closeTag.isEmpty())
+            blocks.last() += closeTag;
+        openKey.clear();
+        closeTag.clear();
+    }
+
+    QStringList blocks;
+    QList<bool> emptyBlocks;
+    QString openKey;
+    QString closeTag;
+};
 
 BranchItem *ImportOneNote::addBranch(BranchItem *parent, const QString &heading)
 {
@@ -378,18 +512,17 @@ BranchItem *ImportOneNote::addBranch(BranchItem *parent, const QString &heading)
     return bi;
 }
 
-void ImportOneNote::setNoteText(BranchItem *bi, const QString &text)
-{
-    VymNote note;
-    note.setPlainText(text);
-    model->setNote(note, bi);
-}
-
 bool ImportOneNote::unknownElement(quint32 jcid, const QString &context)
 {
     errorStringInt = QObject::tr("Unknown element %1 in %2")
                          .arg(jcidName(jcid), context);
     return false;
+}
+
+void ImportOneNote::unsupportedElement(quint32 jcid)
+{
+    qWarning() << "ImportOneNote: Skipping unsupported element"
+               << jcidName(jcid) << "in" << context;
 }
 
 QStringList ImportOneNote::tocOrder(const QDir &dir)
@@ -418,7 +551,7 @@ QStringList ImportOneNote::tocOrder(const QDir &dir)
         const Object *entry = reader.object(root, oid);
         if (!entry || !entry->props.has(FolderChildFilename))
             continue;
-        QString name = unicodeString(entry->props.data(FolderChildFilename));
+        QString name = entry->props.string(FolderChildFilename);
         quint64 order =
             entry->props.scalar(NotebookElementOrderingID, entries.size());
         entries.append(qMakePair(order, name));
@@ -492,7 +625,8 @@ bool ImportOneNote::readSection(const QString &path, BranchItem *parent)
         return false;
     }
 
-    QString context = QFileInfo(path).fileName();
+    QString sectionName = QFileInfo(path).fileName();
+    context = sectionName;
     ExtendedGuid root = reader.rootObjectSpaceId();
     const Object *section = reader.rootObject(root);
     if (!section) {
@@ -527,19 +661,19 @@ bool ImportOneNote::readSection(const QString &path, BranchItem *parent)
             QString title;
             quint64 level = 1;
             if (meta && meta->jcid == jcidPageMetaData) {
-                title = unicodeString(meta->props.data(CachedTitleString))
-                            .trimmed();
+                title = meta->props.string(CachedTitleString).trimmed();
                 level = meta->props.scalar(PageLevel, 1);
             }
 
-            QStringList outlines;
-            if (!readPage(reader, pages.at(k),
-                          context + " / " + (title.isEmpty() ? "?" : title),
-                          outlines))
+            context = sectionName + " / " + (title.isEmpty() ? "?" : title);
+            QList<Content> outlines;
+            QList<Image> pageImages;
+            if (!readPage(reader, pages.at(k), outlines, pageImages))
                 return false;
 
-            if (title.isEmpty() && outlines.isEmpty()) {
-                qDebug() << "ImportOneNote: Skipping empty page in" << context;
+            if (title.isEmpty() && outlines.isEmpty() && pageImages.isEmpty()) {
+                qDebug() << "ImportOneNote: Skipping empty page in"
+                         << sectionName;
                 continue;
             }
             if (title.isEmpty())
@@ -556,26 +690,48 @@ bool ImportOneNote::readSection(const QString &path, BranchItem *parent)
             // One content section becomes note of page, several become
             // child branches with notes
             if (outlines.size() == 1)
-                setNoteText(pageBranch, outlines.first());
+                addContent(pageBranch, outlines.first());
             else
-                for (const QString &text : outlines) {
-                    QString heading = text.section('\n', 0, 0).trimmed();
+                for (int n = 0; n < outlines.size(); n++) {
+                    const Content &c = outlines.at(n);
+                    QString heading;
+                    for (const QString &line : c.plainText.split('\n')) {
+                        heading = line.trimmed();
+                        if (!heading.isEmpty())
+                            break;
+                    }
+                    if (heading.isEmpty())
+                        heading = QObject::tr("Content %1", "OneNote import")
+                                      .arg(n + 1);
                     if (heading.length() > 50)
                         heading = heading.left(49) + QChar(0x2026);
                     BranchItem *bi = addBranch(pageBranch, heading);
                     if (!bi)
                         return false;
-                    setNoteText(bi, text);
+                    addContent(bi, c);
                 }
+
+            // Images placed directly on page
+            for (const Image &img : pageImages)
+                addImage(pageBranch, img);
         }
     }
 
     return true;
 }
 
-bool ImportOneNote::readPage(const Reader &reader, const ExtendedGuid &gosid,
-                             const QString &context, QStringList &outlines)
+const Object *ImportOneNote::object(const ExtendedGuid &oid)
 {
+    return currentReader ? currentReader->object(currentSpace, oid) : nullptr;
+}
+
+bool ImportOneNote::readPage(const Reader &reader, const ExtendedGuid &gosid,
+                             QList<Content> &outlines,
+                             QList<Image> &pageImages)
+{
+    currentReader = &reader;
+    currentSpace = gosid;
+
     const Object *manifest = reader.rootObject(gosid, RootRoleDefaultContent);
     if (!manifest)
         return true; // Page without content
@@ -583,7 +739,7 @@ bool ImportOneNote::readPage(const Reader &reader, const ExtendedGuid &gosid,
         return unknownElement(manifest->jcid, context);
 
     for (const ExtendedGuid &pageId : manifest->props.ids(ContentChildNodes)) {
-        const Object *page = reader.object(gosid, pageId);
+        const Object *page = object(pageId);
         if (!page)
             continue;
         if (page->jcid != jcidPageNode)
@@ -591,89 +747,379 @@ bool ImportOneNote::readPage(const Reader &reader, const ExtendedGuid &gosid,
 
         // Title (StructureElementChildNodes) is already known from metadata
         for (const ExtendedGuid &id : page->props.ids(ElementChildNodes)) {
-            const Object *element = reader.object(gosid, id);
+            const Object *element = object(id);
             if (!element)
                 continue;
-            if (element->jcid == jcidOutlineNode) {
-                QStringList lines;
-                if (!readOutlineElements(reader, gosid,
-                                         element->props.ids(ElementChildNodes),
-                                         0, context, lines))
+            switch (element->jcid) {
+            case jcidOutlineNode: {
+                Content c;
+                HtmlWriter writer;
+                ListCounters counters;
+                if (!renderElements(element->props.ids(ElementChildNodes), 0,
+                                    c, writer, counters))
                     return false;
-                // Remove empty lines at beginning and end
-                while (!lines.isEmpty() && lines.first().trimmed().isEmpty())
-                    lines.removeFirst();
-                while (!lines.isEmpty() && lines.last().trimmed().isEmpty())
-                    lines.removeLast();
-                if (!lines.isEmpty())
-                    outlines << lines.join("\n");
+                c.html = writer.finish();
+                c.plainText =
+                    QTextDocumentFragment::fromHtml(c.html).toPlainText();
+                if (!c.plainText.trimmed().isEmpty() || !c.images.isEmpty())
+                    outlines << c;
+                break;
             }
-            else if (isKnownUnsupported(element->jcid))
-                qWarning() << "ImportOneNote: Skipping unsupported element"
-                           << jcidName(element->jcid) << "in" << context;
-            else
+            case jcidImageNode:
+                pageImages << readImage(*element);
+                break;
+            case jcidEmbeddedFileNode:
+                unsupportedElement(element->jcid);
+                break;
+            default:
                 return unknownElement(element->jcid, context);
+            }
         }
     }
     return true;
 }
 
-bool ImportOneNote::readOutlineElements(const Reader &reader,
-                                        const ExtendedGuid &gosid,
-                                        const QList<ExtendedGuid> &ids,
-                                        int depth, const QString &context,
-                                        QStringList &lines)
+bool ImportOneNote::renderElements(const QList<ExtendedGuid> &ids, int depth,
+                                   Content &c, HtmlWriter &writer,
+                                   ListCounters &counters)
 {
-    QString indent(depth * 4, QChar(' '));
-
     for (const ExtendedGuid &id : ids) {
-        const Object *oe = reader.object(gosid, id);
+        const Object *oe = object(id);
         if (!oe)
             continue;
 
         if (oe->jcid == jcidOutlineGroup) {
-            if (!readOutlineElements(reader, gosid,
-                                     oe->props.ids(ElementChildNodes), depth,
-                                     context, lines))
+            // Group adds an extra indentation level
+            if (!renderElements(oe->props.ids(ElementChildNodes), depth + 1, c,
+                                writer, counters))
                 return false;
             continue;
         }
         if (oe->jcid != jcidOutlineElementNode)
             return unknownElement(oe->jcid, context);
 
-        // FIXME-3 Numbered lists are imported as bullet lists for now
-        QString prefix = oe->props.has(ListNodes) ? QString("%1 ").arg(QChar(0x2022)) : QString();
+        // Numbering of deeper levels starts again
+        for (int d : counters.keys())
+            if (d > depth)
+                counters.remove(d);
 
+        QString contentHtml;
+        bool isBlock = false;
         for (const ExtendedGuid &cid : oe->props.ids(ContentChildNodes)) {
-            const Object *content = reader.object(gosid, cid);
+            const Object *content = object(cid);
             if (!content)
                 continue;
-            if (content->jcid == jcidRichTextOENode) {
-                QStringList textLines =
-                    richTextString(content->props).split('\n');
-                for (int k = 0; k < textLines.size(); k++) {
-                    QString line = textLines.at(k);
-                    if (k == 0)
-                        line = indent + prefix + line;
-                    else
-                        line = indent + QString(prefix.length(), QChar(' ')) + line;
-                    lines << (line.trimmed().isEmpty() ? QString() : line);
-                }
-                // Trailing soft line break
-                if (textLines.size() > 1 && textLines.last().isEmpty())
-                    lines.removeLast();
+            switch (content->jcid) {
+            case jcidRichTextOENode:
+                contentHtml += richTextHtml(content->props);
+                break;
+            case jcidTableNode: {
+                QString table;
+                if (!tableHtml(*content, c, table))
+                    return false;
+                contentHtml += table;
+                isBlock = true;
+                break;
             }
-            else if (isKnownUnsupported(content->jcid))
-                qWarning() << "ImportOneNote: Skipping unsupported element"
-                           << jcidName(content->jcid) << "in" << context;
-            else
+            case jcidImageNode: {
+                Image img = readImage(*content);
+                c.images << img;
+                // Placeholder keeps position of image in text
+                contentHtml +=
+                    QString("[%1: %2]")
+                        .arg(QObject::tr("Image", "OneNote import"),
+                             img.name.toHtmlEscaped());
+                break;
+            }
+            case jcidEmbeddedFileNode:
+                unsupportedElement(content->jcid);
+                break;
+            default:
                 return unknownElement(content->jcid, context);
+            }
         }
 
-        if (!readOutlineElements(reader, gosid,
-                                 oe->props.ids(ElementChildNodes), depth + 1,
-                                 context, lines))
+        ListFormat list = listFormat(*oe);
+        if (list.isList) {
+            QString key = QString("%1|%2").arg(depth).arg(list.key);
+            QString css = QString("margin-top:0px; margin-bottom:0px; "
+                                  "-qt-list-indent:%1; list-style-type:%2;")
+                              .arg(qMax(1, depth))
+                              .arg(list.cssType);
+            QString openTag;
+            if (list.numbered) {
+                // Automatic numbering continues for same format on same level
+                int n = 1;
+                if (list.restart >= 0)
+                    n = list.restart;
+                else if (counters.contains(depth) &&
+                         counters.value(depth).first == list.key)
+                    n = counters.value(depth).second;
+                counters[depth] = qMakePair(list.key, n + 1);
+                if (list.restart >= 0)
+                    key += QString("|restart%1").arg(n);
+
+                if (!list.prefix.isEmpty())
+                    css += QString(" -qt-list-number-prefix:%1;").arg(list.prefix);
+                if (list.suffix != ".")
+                    css += QString(" -qt-list-number-suffix:%1;").arg(list.suffix);
+                openTag = QString("<ol start=\"%1\" style=\"%2\">").arg(n).arg(css);
+            }
+            else
+                openTag = QString("<ul style=\"%1\">").arg(css);
+
+            writer.listItem(key, openTag, list.numbered ? "ol" : "ul",
+                            contentHtml.isEmpty() ? "<br />" : contentHtml);
+        }
+        else if (isBlock)
+            writer.block(contentHtml);
+        else {
+            bool empty = contentHtml.isEmpty();
+            writer.block(QString("<p style=\"margin-top:0px; margin-bottom:0px; "
+                                 "-qt-block-indent:%1; white-space:pre-wrap;\">"
+                                 "%2</p>")
+                             .arg(depth)
+                             .arg(empty ? "<br />" : contentHtml),
+                         empty);
+        }
+
+        if (!renderElements(oe->props.ids(ElementChildNodes), depth + 1, c,
+                            writer, counters))
             return false;
     }
     return true;
+}
+
+ImportOneNote::ListFormat ImportOneNote::listFormat(const Object &oe)
+{
+    ListFormat list;
+    QList<ExtendedGuid> ids = oe.props.ids(ListNodes);
+    if (ids.isEmpty())
+        return list;
+
+    list.isList = true;
+    list.cssType = "disc";
+    list.key = "ul";
+
+    const Object *node = object(ids.first());
+    if (!node || node->jcid != jcidNumberListNode)
+        return list;
+
+    // [MS-ONE] 2.3.20: First character is the length of the format string
+    QByteArray raw = node->props.data(NumberListFormat);
+    QString s = QString::fromUtf16(
+        reinterpret_cast<const char16_t *>(raw.constData()), raw.size() / 2);
+    QString format = s.isEmpty() ? QString() : s.mid(1, s.at(0).unicode());
+
+    int i = format.indexOf(QChar(0xFFFD));
+    if (i >= 0 && i + 1 < format.size()) {
+        list.numbered = true;
+        list.key = "ol" + format;
+        switch (format.at(i + 1).unicode()) { // MSONFC values
+        case 1:
+            list.cssType = "upper-roman";
+            break;
+        case 2:
+            list.cssType = "lower-roman";
+            break;
+        case 3:
+            list.cssType = "upper-alpha";
+            break;
+        case 4:
+            list.cssType = "lower-alpha";
+            break;
+        default:
+            list.cssType = "decimal";
+        }
+        list.prefix = format.left(i);
+        list.suffix = format.mid(i + 2);
+        // Characters, which would break the CSS
+        static const QRegularExpression invalid("[;\"'<>&]");
+        list.prefix.remove(invalid);
+        list.suffix.remove(invalid);
+        if (node->props.has(ListRestart))
+            list.restart = node->props.scalar(ListRestart);
+    }
+    else {
+        QString glyph = format.trimmed();
+        QString font = node->props.string(ListFont);
+        list.key = "ul" + glyph + font;
+        if (glyph == QString(QChar(0x25CB)) || glyph == "o" ||
+            glyph == QString(QChar(0x25E6)))
+            list.cssType = "circle";
+        else if (glyph == QString(QChar(0x25AA)) ||
+                 glyph == QString(QChar(0x25A0)) ||
+                 (font == "Wingdings" && glyph == QString(QChar(0xA7))))
+            list.cssType = "square";
+    }
+    return list;
+}
+
+QString ImportOneNote::richTextHtml(const PropertySet &ps)
+{
+    QString text;
+    if (ps.has(RichEditTextUnicode))
+        text = ps.string(RichEditTextUnicode);
+    else
+        text = decodeExtendedAscii(ps.data(TextExtendedAscii),
+                                   ps.scalar(RichEditTextLangID, 0));
+    while (text.endsWith(QChar(0)))
+        text.chop(1);
+
+    // Formatting of whole paragraph. Font of normal paragraphs ("p") is
+    // not used, so that the default font of vym notes applies.
+    QString paragraphCss;
+    QList<ExtendedGuid> styleIds = ps.ids(ParagraphStyle);
+    if (!styleIds.isEmpty())
+        if (const Object *style = object(styleIds.first())) {
+            QString styleId = style->props.string(ParagraphStyleId);
+            paragraphCss = styleCss(style->props,
+                                    !styleId.isEmpty() && styleId != "p");
+        }
+
+    // Text runs: TextRunIndex has the end positions of all runs but the last
+    QList<int> ends;
+    QByteArray indexData = ps.data(TextRunIndex);
+    for (int i = 0; i + 4 <= indexData.size(); i += 4)
+        ends << int(qFromLittleEndian<quint32>(indexData.constData() + i));
+    QList<ExtendedGuid> formats = ps.ids(TextRunFormatting);
+
+    QString html;
+    int start = 0;
+    for (int r = 0; r <= ends.size(); r++) {
+        int end = r < ends.size() ? qBound(start, ends.at(r), int(text.size()))
+                                  : int(text.size());
+        QString run = text.mid(start, end - start);
+        start = end;
+        if (r == ends.size())
+            // Trailing soft line break
+            while (run.endsWith(QChar('\v')))
+                run.chop(1);
+        if (run.isEmpty())
+            continue;
+
+        QString runHtml = run.toHtmlEscaped();
+        runHtml.replace(QChar('\v'), "<br />");
+
+        if (r < formats.size())
+            if (const Object *format = object(formats.at(r)))
+                runHtml = withStyle(runHtml, styleCss(format->props, true));
+        html += runHtml;
+    }
+    return withStyle(html, paragraphCss);
+}
+
+bool ImportOneNote::tableHtml(const Object &table, Content &c, QString &html)
+{
+    bool borders = !table.props.has(TableBordersVisible) ||
+                   table.props.scalar(TableBordersVisible);
+
+    // [MS-ONE] 2.2.66: Number of columns, then widths as floats in
+    // half-inch increments
+    QList<int> widths;
+    QByteArray widthData = table.props.data(TableColumnWidths);
+    if (!widthData.isEmpty()) {
+        int count = uchar(widthData.at(0));
+        for (int i = 0; i < count && 1 + 4 * (i + 1) <= widthData.size(); i++) {
+            quint32 bits =
+                qFromLittleEndian<quint32>(widthData.constData() + 1 + 4 * i);
+            float width;
+            std::memcpy(&width, &bits, sizeof(width));
+            widths << qRound(width * 48); // 96 dpi
+        }
+    }
+
+    html = QString("<table border=\"%1\" cellspacing=\"0\" cellpadding=\"4\" "
+                   "style=\"border-collapse:collapse;\">")
+               .arg(borders ? 1 : 0);
+    for (const ExtendedGuid &rowId : table.props.ids(ElementChildNodes)) {
+        const Object *row = object(rowId);
+        if (!row)
+            continue;
+        if (row->jcid != jcidTableRowNode)
+            return unknownElement(row->jcid, context);
+        html += "<tr>";
+        int column = 0;
+        for (const ExtendedGuid &cellId : row->props.ids(ElementChildNodes)) {
+            const Object *cell = object(cellId);
+            if (!cell)
+                continue;
+            if (cell->jcid != jcidTableCellNode)
+                return unknownElement(cell->jcid, context);
+            HtmlWriter cellWriter;
+            ListCounters cellCounters;
+            if (!renderElements(cell->props.ids(ElementChildNodes), 0, c,
+                                cellWriter, cellCounters))
+                return false;
+            QString width = column < widths.size() && widths.at(column) > 0
+                                ? QString(" width=\"%1\"").arg(widths.at(column))
+                                : QString();
+            html += QString("<td valign=\"top\"%1>%2</td>")
+                        .arg(width, cellWriter.finish());
+            column++;
+        }
+        html += "</tr>";
+    }
+    html += "</table>";
+    return true;
+}
+
+ImportOneNote::Image ImportOneNote::readImage(const Object &imageNode)
+{
+    Image img;
+    img.name = imageNode.props.string(ImageAltText).trimmed();
+    if (img.name.isEmpty())
+        img.name = imageNode.props.string(ImageFilename).trimmed();
+    if (img.name.isEmpty())
+        img.name = QObject::tr("Image", "OneNote import");
+
+    QList<ExtendedGuid> ids = imageNode.props.ids(PictureContainer);
+    if (!ids.isEmpty())
+        if (const Object *file = object(ids.first())) {
+            img.data = currentReader->fileData(file);
+            img.extension = file->fileExtension;
+        }
+    if (img.data.isEmpty())
+        qWarning() << "ImportOneNote: No data for image" << img.name << "in"
+                   << context;
+    return img;
+}
+
+void ImportOneNote::addContent(BranchItem *bi, const Content &c)
+{
+    if (!c.html.isEmpty()) {
+        VymNote note;
+        note.setRichText("<html><head><meta name=\"qrichtext\" content=\"1\" />"
+                         "</head><body>" +
+                         c.html + "</body></html>");
+        model->setNote(note, bi);
+    }
+    for (const Image &img : c.images)
+        addImage(bi, img);
+}
+
+void ImportOneNote::addImage(BranchItem *bi, const Image &img)
+{
+    if (img.data.isEmpty())
+        return;
+
+    QString extension = img.extension.isEmpty() ? ".png" : img.extension;
+    if (!extension.startsWith('.'))
+        extension.prepend('.');
+    QString path = tmpDir.filePath(
+        QString("onenote-image-%1%2").arg(++imageCounter).arg(extension));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(img.data) != img.data.size()) {
+        qWarning() << "ImportOneNote: Could not write image" << path;
+        return;
+    }
+    file.close();
+
+    ImageItem *ii = model->loadImage(bi, path);
+    if (!ii) {
+        qWarning() << "ImportOneNote: Could not load image" << img.name
+                   << "in" << context;
+        return;
+    }
+    model->setHeadingPlainText(img.name, ii);
 }
