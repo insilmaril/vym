@@ -170,6 +170,20 @@ QString VymWrapper::loadFile(
     return r;
 }
 
+bool VymWrapper::importOneNote(QString filename)
+{
+    QFileInfo fi(filename);
+    if (fi.isRelative())
+        filename = ::vymBaseDir.path() + "/" + filename;
+
+    QString error;
+    bool r = mainWindow->importOneNote(filename, &error);
+    if (!r)
+        qWarning() << "VymWrapper::importOneNote failed:" << error;
+    mainWindow->setScriptResult(r);
+    return r;
+}
+
 bool VymWrapper::loadMap(QString filename)
 {
     bool r;

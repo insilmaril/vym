@@ -15,6 +15,7 @@ all_tests = [
   "extrainfo",
   "frames",
   "history",
+  "import_onenote",
   "layouts",
   "load_legacy_maps",
   "mapdesign",
@@ -826,6 +827,84 @@ function test_history()
   map.redo();
   expect("3x Redo: Heading is 'C'", b.headingText(), "C");
 
+  closeCurrentMap();
+}
+
+function test_import_onenote()
+{
+  heading("Import OneNote");
+
+  let path = vymBaseDir + "/test/maps/onenote/vym-test.onepkg";
+  expect("importOneNote returns true for " + path, vym.importOneNote(path), true);
+  let map = vym.currentMap();
+
+  // Notebook, sections and section groups
+  let mc = map.findBranchBySelection("mc:0");
+  expect("Notebook name becomes MapCenter", mc.headingText(), "vym-test");
+  expect("Sections and section groups become main branches", mc.branchCount(), 3);
+  expect("Main branch 0 is Section-1", mc.branchAt(0).headingText(), "Section-1");
+  expect("Main branch 1 is Section-2", mc.branchAt(1).headingText(), "Section-2");
+  expect("Main branch 2 is Section-group-1", mc.branchAt(2).headingText(), "Section-group-1");
+
+  let group = mc.branchAt(2);
+  expect("Section-group-1 has two subsections", group.branchCount(), 2);
+  expect("Subsection-1 below Section-group-1", group.branchAt(0).headingText(), "Subsection-1");
+  expect("Subsection-2 below Section-group-1", group.branchAt(1).headingText(), "Subsection-2");
+
+  // Untitled empty pages are skipped
+  expect("Empty page in Section-2 is skipped", mc.branchAt(1).branchCount(), 0);
+  expect("Empty page in Subsection-1 is skipped", group.branchAt(0).branchCount(), 0);
+
+  // Pages and subpages
+  let section = mc.branchAt(0);
+  expect("Section-1 has two top level pages", section.branchCount(), 2);
+  let page1 = section.branchAt(0);
+  let page2 = section.branchAt(1);
+  expect("First page", page1.headingText(), "Page-1 in Section-1");
+  expect("Second page", page2.headingText(), "Page-2 in Section-1");
+  expect("Page-2 has two subpages", page2.branchCount(), 2);
+  let page2a = page2.branchAt(0);
+  expect("Subpage Page-2a", page2a.headingText(), "Page-2a");
+  expect("Subpage Page-2b", page2.branchAt(1).headingText(), "Page-2b");
+  expect("Page-2a has two subpages", page2a.branchCount(), 2);
+  expect("Subsubpage Page -2a0", page2a.branchAt(0).headingText(), "Page -2a0");
+  expect("Subsubpage Page -2a1", page2a.branchAt(1).headingText(), "Page -2a1");
+
+  // Single content section becomes note of page
+  expect("Page-2a has note", page2a.hasNote(), true);
+  expectInclude("Note of Page-2a", page2a.getNoteText(), "Sub page 2a of Page-2");
+  expectInclude("Note of Page-2b", page2.branchAt(1).getNoteText(), "Sub page 2b of Page-2");
+
+  // Several content sections become child branches with notes
+  expect("Page-1 has two content sections", page1.branchCount(), 2);
+  let outline1 = page1.branchAt(0);
+  let outline2 = page1.branchAt(1);
+  expect("Heading of first content section", outline1.headingText(), "Outline-1");
+  expect("Heading of second content section", outline2.headingText(), "Outline-2");
+
+  expect("Note of Outline-1 is rich text", outline1.hasRichTextNote(), true);
+  let note = outline1.getNoteText();
+  expectInclude("Note of Outline-1: paragraph", note, "Paragraph-1 in outline-1");
+  expectInclude("Note of Outline-1: bullet list", note, "Bullet 1");
+  expectInclude("Note of Outline-1: nested bullet", note, "1b2");
+  expectInclude("Note of Outline-1: image placeholder", note, "[Image: vym.png]");
+  expectInclude("Note of Outline-1: table cell A1", note, "A1");
+  expectInclude("Note of Outline-1: table cell B2", note, "B2");
+  expectInclude("Note of Outline-1: table cell C2", note, "C2 - with image");
+  expectInclude("Note of Outline-2", outline2.getNoteText(), "Here are ToDo flags");
+
+  // Images in text and in table cell
+  expect("Both images of Outline-1 are imported", outline1.imageCount(), 2);
+  let image = map.findImageBySelection("mc:0,bo:0,bo:0,bo:0,fi:0");
+  expect("Image heading is file name", image.headingText(), "vym.png");
+
+  closeCurrentMap();
+
+  // Invalid file is rejected
+  vym.mkdir(testDir);
+  let invalidPath = testDir + "/invalid.one";
+  vym.saveFile(invalidPath, "This is not a OneNote file");
+  expect("importOneNote returns false for invalid file", vym.importOneNote(invalidPath), false);
   closeCurrentMap();
 }
 
@@ -1818,6 +1897,7 @@ if (tests.includes("export"))         { test_export(); }
 if (tests.includes("extrainfo"))      { test_extrainfo(); }
 if (tests.includes("frames"))         { test_frames(); }
 if (tests.includes("history"))        { test_history(); }
+if (tests.includes("import_onenote")) { test_import_onenote(); }
 if (tests.includes("layouts"))        { test_layouts(); }
 if (tests.includes("load_legacy_maps")) { test_load_legacy_maps(); }
 if (tests.includes("mapdesign"))      { test_mapdesign(); }

@@ -572,6 +572,11 @@ void Main::setupAPI()
     c->addParameter(Command::IntPar, false, "Index of map");
     vymCommands.append(c);
 
+    c = new Command("importOneNote", Command::AnySel, Command::BoolPar);
+    c->addParameter(Command::StringPar, false,
+                    "Path to OneNote notebook (.onepkg) or section (.one)");
+    vymCommands.append(c);
+
     c = new Command("loadMap", Command::AnySel);
     c->addParameter(Command::StringPar, false, "Path to map");
     vymCommands.append(c);
@@ -5020,22 +5025,34 @@ void Main::fileImportOneNote()
     qApp->processEvents(); // close QFileDialog
 
     foreach (QString fn, fd.selectedFiles()) {
-        // Import into new map, unless current map is still the default map
-        VymModel *m = currentModel();
-        if (!m || !m->isDefault()) {
-            fileNew();
-            m = currentModel();
-            if (!m)
-                return;
-        }
-
-        ImportOneNote im(m);
-        im.setFile(fn);
-        if (!im.transform())
+        QString error;
+        if (!importOneNote(fn, &error))
             QMessageBox::critical(
                 this, tr("Critical Import Error"),
-                tr("Could not import %1:\n\n%2").arg(fn, im.errorString()));
+                tr("Could not import %1:\n\n%2").arg(fn, error));
     }
+}
+
+bool Main::importOneNote(const QString &path, QString *errorString)
+{
+    // Import into new map, unless current map is still the default map
+    VymModel *m = currentModel();
+    if (!m || !m->isDefault()) {
+        fileNew();
+        m = currentModel();
+        if (!m) {
+            if (errorString)
+                *errorString = tr("Could not create new map");
+            return false;
+        }
+    }
+
+    ImportOneNote im(m);
+    im.setFile(path);
+    bool ok = im.transform();
+    if (!ok && errorString)
+        *errorString = im.errorString();
+    return ok;
 }
 
 void Main::fileImportDir()

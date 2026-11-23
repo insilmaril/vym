@@ -121,6 +121,7 @@ class Main : public QMainWindow {
   public:
     int modelCount();
     void updateTabName(VymModel *vm);
+    bool importOneNote(const QString &path, QString *errorString = nullptr);
 
   private slots:
     void editorChanged();

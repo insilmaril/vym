@@ -91,8 +91,10 @@ Uwe Drechsel - July 2026
 ### Features:
  * Slovenian translation by Matjaž Jeran 
  * [#234](https://github.com/insilmaril/vym/issues/234) Import of Microsoft OneNote notebooks (.onepkg) and sections (.one), still experimental: sections, section groups, pages and subpages become branches, page content becomes notes
+ * [#236](https://github.com/insilmaril/vym/issues/236) OneNote import: notes are rich text with formatting, bullet and numbered lists and tables, images become vym images. New script command vym.importOneNote()
 
 ### Bugfixes
+ * Temporary directories of imports are removed again after import
  * [#150](https://github.com/insilmaril/vym/issues/150) No more redundant overwrite confirmation on macOS when saving a map, saving an image or exporting; the manual confirmation is kept on Windows and Linux
  * [#174](https://github.com/insilmaril/vym/issues/174) Tasks now visible in a new map created from a command-line filename (TaskEditor map filter was left stale)
  * [#218](https://github.com/insilmaril/vym/issues/218) Scroll/unscroll of a branch while it is animated no longer breaks its positioning

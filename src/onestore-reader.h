@@ -51,24 +51,52 @@ enum Jcid : quint32 {
     jcidPageMetaData = 0x00020030,
     jcidSectionMetaData = 0x00020031,
     jcidEmbeddedFileNode = 0x00060035,
-    jcidPageManifestNode = 0x00060037
+    jcidPageManifestNode = 0x00060037,
+    jcidPictureContainer14 = 0x00080039,
+    jcidParagraphStyleObject = 0x0012004D
 };
 
 // [MS-ONE] 2.1.12 PropertyIDs used by the importer
 enum PropertyId : quint32 {
+    Bold = 0x08001C04,
+    Italic = 0x08001C05,
+    Underline = 0x08001C06,
+    Strikethrough = 0x08001C07,
+    Superscript = 0x08001C08,
+    Subscript = 0x08001C09,
+    Font = 0x1C001C0A,
+    FontSize = 0x10001C0B,
+    FontColor = 0x14001C0C,
+    Highlight = 0x14001C0D,
+    NumberListFormat = 0x1C001C1A,
     ContentChildNodes = 0x24001C1F,
     ElementChildNodes = 0x24001C20,
     RichEditTextUnicode = 0x1C001C22,
     ListNodes = 0x24001C26,
+    ListFont = 0x1C001C52,
+    PictureContainer = 0x20001C3F,
+    ListRestart = 0x14001CB7,
     NotebookElementOrderingID = 0x14001CB9,
     CachedTitleString = 0x1C001CF3,
     TocChildren = 0x24001CF6,
+    RichEditTextLangID = 0x10001CFE,
+    TableBordersVisible = 0x08001D5E,
     StructureElementChildNodes = 0x24001D5F,
     ChildGraphSpaceElementNodes = 0x2C001D63,
+    TableColumnWidths = 0x1C001D66,
     FolderChildFilename = 0x1C001D6B,
+    ImageFilename = 0x1C001DD7,
     PageLevel = 0x14001DFF,
+    TextRunIndex = 0x1C001E12,
+    TextRunFormatting = 0x24001E13,
+    ImageAltText = 0x1C001E58,
+    ParagraphStyle = 0x2000342C,
+    ParagraphStyleId = 0x1C00345A,
     TextExtendedAscii = 0x1C003498
 };
+
+// [MS-ONE] 2.2.8 COLORREF value for automatic color
+const quint32 colorRefAuto = 0xFF000000;
 
 // [MS-ONESTORE] 2.6.6 PropertyID types
 enum PropertyType : quint8 {
@@ -130,12 +158,15 @@ struct PropertySet {
     quint64 scalar(quint32 id, quint64 defaultValue = 0) const;
     QByteArray data(quint32 id) const;
     QList<ExtendedGuid> ids(quint32 id) const;
+    QString string(quint32 id) const; //! Null terminated UTF-16 string
 };
 
 struct Object {
     quint32 jcid = 0;
     bool isFileData = false;
     PropertySet props;
+    QString fileDataReference; // Only for file data objects
+    QString fileExtension;     // Only for file data objects, e.g. ".png"
 };
 
 /*! Current state of one object space (all objects of the current revision,
@@ -164,6 +195,10 @@ class Reader {
                          const ExtendedGuid &oid) const;
     const Object *rootObject(const ExtendedGuid &gosid,
                              quint32 role = RootRoleDefaultContent) const;
+
+    //! Binary data of a file data object, e.g. an image. Returns a null
+    //! QByteArray, if data is not available.
+    QByteArray fileData(const Object *fileDataObject) const;
 
     QString dump() const; //! For debugging
 
