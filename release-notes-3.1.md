@@ -51,6 +51,10 @@ Uwe Drechsel - July 2026
    notes are rich text with formatting, bullet and numbered lists and
    tables, images become vym images. New script command
    vym.importOneNote()
+ * [#237](https://github.com/insilmaril/vym/issues/237) OneNote import:
+   verified formatted text and numbered lists, empty lines and black
+   text in notes fixed, pages with drawings are imported, drawings are
+   skipped (see #238)
 
 ### Bugfixes
  * Temporary directories of imports are removed again after import
