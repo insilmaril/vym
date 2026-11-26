@@ -4,6 +4,7 @@
 #include <iostream>
 #include <QDir>
 #include <QProgressDialog>
+#include <QSet>
 #include <QString>
 
 #include "onestore-reader.h"
@@ -118,6 +119,7 @@ class ImportOneNote : public ImportBase {
     const OneStore::Reader *currentReader = nullptr;
     OneStore::ExtendedGuid currentSpace;
     QString context; //! Section and page for messages
+    QSet<QString> warnedElements;
     int imageCounter = 0;
 };
 

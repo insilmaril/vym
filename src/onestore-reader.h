@@ -51,6 +51,7 @@ enum Jcid : quint32 {
     jcidPageMetaData = 0x00020030,
     jcidSectionMetaData = 0x00020031,
     jcidEmbeddedFileNode = 0x00060035,
+    jcidInkContainer = 0x00060014, //! Drawing, not documented in [MS-ONE]
     jcidPageManifestNode = 0x00060037,
     jcidPictureContainer14 = 0x00080039,
     jcidParagraphStyleObject = 0x0012004D

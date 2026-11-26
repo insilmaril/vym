@@ -429,7 +429,10 @@ QString styleCss(const PropertySet &ps, bool withFont)
         if (ps.has(FontSize))
             css << QString("font-size:%1pt").arg(ps.scalar(FontSize) / 2.0);
     }
-    if (ps.has(FontColor) && ps.scalar(FontColor) != colorRefAuto)
+    // Black is treated like automatic color, as OneNote does in dark mode.
+    // Otherwise text would not be readable on dark note backgrounds.
+    if (ps.has(FontColor) && ps.scalar(FontColor) != colorRefAuto &&
+        (ps.scalar(FontColor) & 0xFFFFFF) != 0)
         css << "color:" + cssColor(ps.scalar(FontColor));
     if (ps.has(Highlight) && ps.scalar(Highlight) != colorRefAuto)
         css << "background-color:" + cssColor(ps.scalar(Highlight));
@@ -521,6 +524,11 @@ bool ImportOneNote::unknownElement(quint32 jcid, const QString &context)
 
 void ImportOneNote::unsupportedElement(quint32 jcid)
 {
+    // Warn only once per element type and page
+    QString key = jcidName(jcid) + context;
+    if (warnedElements.contains(key))
+        return;
+    warnedElements.insert(key);
     qWarning() << "ImportOneNote: Skipping unsupported element"
                << jcidName(jcid) << "in" << context;
 }
@@ -769,6 +777,7 @@ bool ImportOneNote::readPage(const Reader &reader, const ExtendedGuid &gosid,
                 pageImages << readImage(*element);
                 break;
             case jcidEmbeddedFileNode:
+            case jcidInkContainer:
                 unsupportedElement(element->jcid);
                 break;
             default:
@@ -832,6 +841,7 @@ bool ImportOneNote::renderElements(const QList<ExtendedGuid> &ids, int depth,
                 break;
             }
             case jcidEmbeddedFileNode:
+            case jcidInkContainer:
                 unsupportedElement(content->jcid);
                 break;
             default:
@@ -874,10 +884,13 @@ bool ImportOneNote::renderElements(const QList<ExtendedGuid> &ids, int depth,
         else if (isBlock)
             writer.block(contentHtml);
         else {
+            // Empty paragraphs need -qt-paragraph-type, otherwise Qt
+            // renders the <br /> as two lines
             bool empty = contentHtml.isEmpty();
-            writer.block(QString("<p style=\"margin-top:0px; margin-bottom:0px; "
-                                 "-qt-block-indent:%1; white-space:pre-wrap;\">"
-                                 "%2</p>")
+            writer.block(QString("<p style=\"%1margin-top:0px; margin-bottom:0px; "
+                                 "-qt-block-indent:%2; white-space:pre-wrap;\">"
+                                 "%3</p>")
+                             .arg(empty ? "-qt-paragraph-type:empty; " : "")
                              .arg(depth)
                              .arg(empty ? "<br />" : contentHtml),
                          empty);

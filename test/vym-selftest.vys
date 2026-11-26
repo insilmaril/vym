@@ -830,6 +830,14 @@ function test_history()
   closeCurrentMap();
 }
 
+// Rich text of note, without XML escaping
+function noteHtml(branch)
+{
+  return branch.getNoteXML()
+    .replace(/\\&quot;/g, "\"").replace(/&quot;/g, "\"")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
 function test_import_onenote()
 {
   heading("Import OneNote");
@@ -898,6 +906,40 @@ function test_import_onenote()
   let image = map.findImageBySelection("mc:0,bo:0,bo:0,bo:0,fi:0");
   expect("Image heading is file name", image.headingText(), "vym.png");
 
+  closeCurrentMap();
+
+  // Formatted text, numbered lists and drawing
+  path = vymBaseDir + "/test/maps/onenote/vym-test-02.onepkg";
+  expect("importOneNote returns true for " + path, vym.importOneNote(path), true);
+  map = vym.currentMap();
+  section = map.findBranchBySelection("mc:0,bo:0");
+  expect("Section-1 of vym-test-02 has four pages", section.branchCount(), 4);
+  let page3 = section.branchAt(2);
+  expect("Page with formatted text", page3.headingText(), "Page-3 in Section-1 formatted text");
+  note = noteHtml(page3);
+  expectInclude("Bold paragraph", note, "<span style=\"font-weight:600\">This paragraph is bold</span>");
+  expectInclude("Italic paragraph", note, "<span style=\"font-style:italic\">This paragraph is italic</span>");
+  expectInclude("Underlined paragraph", note, "<span style=\"text-decoration:underline\">This paragraph underlined</span>");
+  expectInclude("Red text", note, "<span style=\"text-decoration:underline; color:#fa0000\">red </span>");
+  expectInclude("Black text uses default color", note, "<span style=\"text-decoration:underline\">and </span>");
+  expectInclude("Green text", note, "<span style=\"text-decoration:underline; color:#00b050\">green</span>");
+  expectInclude("Empty paragraph", note, "-qt-paragraph-type:empty;");
+
+  expectInclude("Numbered list level 1 is decimal", note,
+    "<ol start=\"1\" style=\"margin-top:0px; margin-bottom:0px; -qt-list-indent:1; list-style-type:decimal;\"><li>Item 1</li></ol>");
+  expectInclude("Numbered list level 2 is lower alpha", note,
+    "-qt-list-indent:2; list-style-type:lower-alpha;\"><li>Item 1a</li><li>Item 1b</li></ol>");
+  expectInclude("Numbered list level 3 is lower roman", note,
+    "-qt-list-indent:3; list-style-type:lower-roman;\"><li>Item 1b0</li><li>Item 1b1</li></ol>");
+  expectInclude("Numbering of level 2 continues after level 3 with c.", note,
+    "<ol start=\"3\" style=\"margin-top:0px; margin-bottom:0px; -qt-list-indent:2; list-style-type:lower-alpha;\"><li>Item 1c</li></ol>");
+  expectInclude("Numbering of level 1 continues after level 2 with 2.", note,
+    "<ol start=\"2\" style=\"margin-top:0px; margin-bottom:0px; -qt-list-indent:1; list-style-type:decimal;\"><li>Item 2</li></ol>");
+
+  // Drawings are skipped, page is still imported
+  let page4 = section.branchAt(3);
+  expect("Page with drawing is imported", page4.headingText(), "Page-4 Drawing");
+  expect("Drawing is skipped", page4.hasNote(), false);
   closeCurrentMap();
 
   // Invalid file is rejected
