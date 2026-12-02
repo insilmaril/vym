@@ -1,0 +1,18 @@
+# Common metadata for all languages of the vym manual.
+# Language specific values (title, lang, ...) live in <lang>/metadata.yaml
+# and override these.
+author: Uwe Drechsel
+documentclass: article
+papersize: a4
+fontsize: 12pt
+geometry:
+  - margin=2.5cm
+mainfont: DejaVu Serif
+sansfont: DejaVu Sans
+monofont: DejaVu Sans Mono
+toc: true
+toc-depth: 3
+numbersections: true
+colorlinks: true
+linkcolor: blue
+urlcolor: blue

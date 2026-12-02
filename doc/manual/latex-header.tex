@@ -1,0 +1,29 @@
+% LaTeX additions for the vym manual (passed to pandoc by build.sh)
+\usepackage{xcolor}
+\definecolor{vymhintframe}{gray}{0.55}
+
+% [Ctrl]{.kbd}
+\newcommand{\vymkey}[1]{{\setlength{\fboxsep}{1.5pt}\fbox{\footnotesize\vphantom{Ag}#1}}}
+
+% ::: hint
+\newsavebox{\vymhintbox}
+\newenvironment{vymhint}
+  {\par\medskip\noindent
+   \begin{lrbox}{\vymhintbox}%
+   \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule-2.5em\relax}
+   \ignorespaces}
+  {\end{minipage}\end{lrbox}%
+   \makebox[2.5em][l]{\raisebox{-0.2em}{\Huge\textbf{!}}}%
+   \fcolorbox{vymhintframe}{white}{\usebox{\vymhintbox}}\par\medskip}
+
+% title page with the vym logo (build.sh runs pandoc next to images/)
+\makeatletter
+\renewcommand{\maketitle}{%
+  \begin{titlepage}\centering\vspace*{2cm}
+  \IfFileExists{images/vym-logo-new.png}%
+    {\includegraphics[width=8cm]{images/vym-logo-new.png}\par\vspace{1cm}}{}
+  {\Huge\bfseries\@title\par}\vspace{1cm}
+  {\large\textcopyright\ \@author\par}\vspace{0.5cm}
+  {\large\@date\par}
+  \end{titlepage}}
+\makeatother
