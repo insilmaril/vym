@@ -50,7 +50,7 @@ Plain Pandoc Markdown, plus a few conventions:
 | `# Heading {.appendix}`      | first chapter of the appendix            |
 | `![](images/foo.png){width=8cm}` | image, scaled to page width if no width |
 
-Write "vym" as plain text.
+Write "vym" as plain text; the PDF sets it in small caps.
 
 ## Translations
 

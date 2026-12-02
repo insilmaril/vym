@@ -40,6 +40,7 @@ build() {
         --metadata-file "$MANUAL/metadata.yaml" \
         --metadata-file "$MANUAL/$lang/metadata.yaml" \
         --metadata date="Version ${VERSION:-unknown}" \
+        --toc --toc-depth=3 \
         --lua-filter "$MANUAL/filters/vym.lua" \
         --resource-path "$IMAGES:$MANUAL/$lang:$MANUAL" \
         --output "$out"

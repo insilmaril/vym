@@ -5,14 +5,16 @@ author: Uwe Drechsel
 documentclass: article
 papersize: a4
 fontsize: 12pt
+# page layout of the old LaTeX manual
 geometry:
-  - margin=2.5cm
-mainfont: DejaVu Serif
-sansfont: DejaVu Sans
-monofont: DejaVu Sans Mono
-toc: true
-toc-depth: 3
+  - left=2.54cm
+  - textwidth=16cm
+  - top=2cm
+  - textheight=25cm
+# No mainfont/monofont: xelatex then uses Latin Modern, the OpenType
+# version of Computer Modern used by the old pdflatex manual.
 numbersections: true
 colorlinks: true
 linkcolor: blue
+toccolor: blue
 urlcolor: blue

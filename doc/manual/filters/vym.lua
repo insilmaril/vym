@@ -5,6 +5,7 @@
 --   ::: hint ... :::    highlighted hint box
 --   # Title {.appendix} first appendix chapter (LaTeX: \appendix)
 --   → ← ↑ ↓             arrows, made safe for any LaTeX font
+--   vym                 set in small caps in LaTeX, like the old \\vym macro
 --
 -- Works for LaTeX/PDF and HTML output; other formats get plain content.
 
@@ -56,6 +57,10 @@ end
 
 function Str(el)
   if not latex then return nil end
+  local word, rest = el.text:match("^(vym)([%.,:;!?%)]*)$")
+  if word then
+    return { raw("\\textsc{vym}" .. rest) }
+  end
   local found = false
   for ch in pairs(arrows) do
     if el.text:find(ch, 1, true) then found = true end
