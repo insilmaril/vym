@@ -1664,7 +1664,7 @@ aber noch nicht gespeichert. Wollen Sie </translation>
         <location filename="../src/mainwindow.cpp" line="3711"/>
         <source>Show keyboard macros</source>
         <comment>Help action</comment>
-        <translation>Tatstur Makros anzeigen</translation>
+        <translation>Tastatur Makros anzeigen</translation>
     </message>
     <message>
         <location filename="../src/mainwindow.cpp" line="3840"/>
