@@ -41,6 +41,13 @@ Main new features in 3.1
    for a branch, the heading is set to "YT: " followed by the title of
    the video (still experimental)
 
+ * Import of Microsoft OneNote notebooks (.onepkg) and sections (.one)
+   via File → Import → OneNote or the script command
+   `vym.importOneNote()` (still experimental): sections, section groups,
+   pages and subpages become branches, page content becomes rich text
+   notes including lists and tables, images become vym images. Drawings
+   are skipped for now
+
  * The manual is also available in Markdown format and can be built
    as PDF and HTML using Pandoc (see doc/manual/README.md)
 
@@ -58,10 +65,23 @@ Uwe Drechsel - December 2026
 
 ## Unreleased
 ### Features
+ * [#234](https://github.com/insilmaril/vym/issues/234) Import of
+   Microsoft OneNote notebooks (.onepkg) and sections (.one), still
+   experimental: sections, section groups, pages and subpages become
+   branches, page content becomes notes
+ * [#236](https://github.com/insilmaril/vym/issues/236) OneNote import:
+   notes are rich text with formatting, bullet and numbered lists and
+   tables, images become vym images. New script command
+   vym.importOneNote()
+ * [#237](https://github.com/insilmaril/vym/issues/237) OneNote import:
+   verified formatted text and numbered lists, empty lines and black
+   text in notes fixed, pages with drawings are imported, drawings are
+   skipped (see #238)
  * Slovenian translation by Matjaž Jeran
  * Markdown version of the manual with Pandoc build for PDF and HTML
 
 ### Bugfixes
+ * Temporary directories of imports are removed again after import
  * [#230](https://github.com/insilmaril/vym/issues/230) Input text box keeps growing with every new entry
  * Selection boxes are updated immediately when changing their colors
 

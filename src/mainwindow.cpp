@@ -573,6 +573,11 @@ void Main::setupAPI()
     c->addParameter(Command::IntPar, false, "Index of map");
     vymCommands.append(c);
 
+    c = new Command("importOneNote", Command::AnySel, Command::BoolPar);
+    c->addParameter(Command::StringPar, false,
+                    "Path to OneNote notebook (.onepkg) or section (.one)");
+    vymCommands.append(c);
+
     c = new Command("loadMap", Command::AnySel);
     c->addParameter(Command::StringPar, false, "Path to map");
     vymCommands.append(c);
@@ -1846,6 +1851,10 @@ void Main::setupFileActions()
 
     a = new QAction("Mind Manager..." + tr("(still experimental)"), this);
     connect(a, SIGNAL(triggered()), this, SLOT(fileImportMM()));
+    fileImportMenu->addAction(a);
+
+    a = new QAction("OneNote..." + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileImportOneNote()));
     fileImportMenu->addAction(a);
 
     a = new QAction(tr("Import Dir...", "Import Filters") + " " +
@@ -5062,6 +5071,58 @@ void Main::fileImportMM()
             ++it;
         }
     }
+}
+
+void Main::fileImportOneNote()
+{
+    QStringList filters;
+    filters << tr("OneNote files") + " (*.onepkg *.one)"
+            << tr("OneNote notebook package") + " (*.onepkg)"
+            << tr("OneNote section") + " (*.one)";
+
+    QFileDialog fd;
+    fd.setDirectory(lastMapDir);
+    fd.setFileMode(QFileDialog::ExistingFiles);
+    fd.setNameFilters(filters);
+    fd.setAcceptMode(QFileDialog::AcceptOpen);
+    fd.setWindowTitle(tr("Import") + " " + "OneNote");
+    fd.setLabelText(QFileDialog::Accept, tr("Import"));
+
+    if (fd.exec() != QDialog::Accepted)
+        return;
+
+    lastMapDir = fd.directory();
+    qApp->processEvents(); // close QFileDialog
+
+    foreach (QString fn, fd.selectedFiles()) {
+        QString error;
+        if (!importOneNote(fn, &error))
+            QMessageBox::critical(
+                this, tr("Critical Import Error"),
+                tr("Could not import %1:\n\n%2").arg(fn, error));
+    }
+}
+
+bool Main::importOneNote(const QString &path, QString *errorString)
+{
+    // Import into new map, unless current map is still the default map
+    VymModel *m = currentModel();
+    if (!m || !m->isDefault()) {
+        fileNew();
+        m = currentModel();
+        if (!m) {
+            if (errorString)
+                *errorString = tr("Could not create new map");
+            return false;
+        }
+    }
+
+    ImportOneNote im(m);
+    im.setFile(path);
+    bool ok = im.transform();
+    if (!ok && errorString)
+        *errorString = im.errorString();
+    return ok;
 }
 
 void Main::fileImportDir()

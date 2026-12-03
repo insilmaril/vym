@@ -29,6 +29,7 @@ class VymWrapper : public QObject {
     bool fileExists(const QString &fileName);
     bool fileRemove(const QString &fileName);
     void gotoMap(uint n);
+    bool importOneNote(QString filename);
     bool isConfluenceAgentAvailable();
     QString loadFile(const QString &filename);
     bool loadMap(QString filename);

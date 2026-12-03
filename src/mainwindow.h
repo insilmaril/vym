@@ -122,6 +122,7 @@ class Main : public QMainWindow {
   public:
     int modelCount();
     void updateTabName(VymModel *vm);
+    bool importOneNote(const QString &path, QString *errorString = nullptr);
 
   private slots:
     void editorChanged();
@@ -153,6 +154,7 @@ class Main : public QMainWindow {
     void fileImportFreemind();
     void fileImportIThoughts();
     void fileImportMM();
+    void fileImportOneNote();
     void fileImportDir();
     void fileExportAO();
     void fileExportASCII();
