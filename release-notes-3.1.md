@@ -62,6 +62,7 @@ Uwe Drechsel - December 2026
  * Markdown version of the manual with Pandoc build for PDF and HTML
 
 ### Bugfixes
+ * [#230](https://github.com/insilmaril/vym/issues/230) Input text box keeps growing with every new entry
  * Selection boxes are updated immediately when changing their colors
 
 ## Version 3.0.502
