@@ -8,21 +8,27 @@ the previous official release 3.0
 Main new features in 3.1
 ------------------------
  * Clone branches
+    - Shift-C or "Add XLinked Clone" in the context menu for adding
+      branches creates a clone of the selected branch.
     - The clone inherits most of the properties of the original branch,
       including flags and background color, but no notes or scripts.
       The clone is inserted as a child of the original branch, both
       clone and original have a "chain" flag set and are connected by an
       xlink (dashed line). 
+    - Clones of clones are not possible
     - Only tasks from original branch are shown in task editor
     - The clone can be moved to another position in the
       map, but the connection to the original branch is maintained. The
       connection can be removed by deleting one end of the xlink or the
       xlink itself.
 
- * Execute external commands in scripts
-    - New class CommandAgent
-    - Command: execute in VymModelWrapper
-    - Background processes currently not supported
+ * Execute system commands in scripts
+    - New scripting command `execute(command, background, args)`. It
+      returns an object with `exitCode` and `output` of the command
+    - For security reasons this is disabled by default. It can be
+      enabled in the Settings menu with "Allow scripts to execute
+      system commands"
+    - Running commands in the background is not supported yet
  
  * Scripts can be added to a branch similar to a note. A new system flag
    marks branches with a script: clicking the flag runs the script,
@@ -31,15 +37,32 @@ Main new features in 3.1
    of the undo history. New scripting commands: `setScript`,
    `getScript`, `hasScript` and `runScript`
 
- * Get title from Youtube Url using oembed   
+ * Get title from Youtube Url using oembed: When a Youtube Url is set
+   for a branch, the heading is set to "YT: " followed by the title of
+   the video (still experimental)
 
+ * The manual is also available in Markdown format and can be built
+   as PDF and HTML using Pandoc (see doc/manual/README.md)
+
+ * Slovenian translation by Matjaž Jeran
+
+vym 3.1 also includes all bugfixes of the 3.0.x versions, see
+release-notes-3.0.md for details.
 
 Feel free to report any bugs or feature requests on
 [https://github.com/insilmaril/vym/issues](https://github.com/insilmaril/vym/issues)
 
 Thanks for using vym!
 
-Uwe Drechsel - July 2026
+Uwe Drechsel - December 2026
+
+## Unreleased
+### Features
+ * Slovenian translation by Matjaž Jeran
+ * Markdown version of the manual with Pandoc build for PDF and HTML
+
+### Bugfixes
+ * Selection boxes are updated immediately when changing their colors
 
 ## Version 3.0.502
 ### Features
