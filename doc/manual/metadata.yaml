@@ -1,0 +1,20 @@
+# Common metadata for all languages of the vym manual.
+# Language specific values (title, lang, ...) live in <lang>/metadata.yaml
+# and override these.
+author: Uwe Drechsel
+documentclass: article
+papersize: a4
+fontsize: 12pt
+# page layout of the old LaTeX manual
+geometry:
+  - left=2.54cm
+  - textwidth=16cm
+  - top=2cm
+  - textheight=25cm
+# No mainfont/monofont: xelatex then uses Latin Modern, the OpenType
+# version of Computer Modern used by the old pdflatex manual.
+numbersections: true
+colorlinks: true
+linkcolor: blue
+toccolor: blue
+urlcolor: blue
