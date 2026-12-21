@@ -90,7 +90,6 @@ Uwe Drechsel - July 2026
 ## Unreleased
 ### Features
  * Slovenian translation by Matjaž Jeran
- * [#241](https://github.com/insilmaril/vym/pull/241) New setting "Use lockfiles for opened maps". If disabled, no lockfiles are created and own lockfiles of opened maps are removed. If enabled again, lockfiles are created for opened maps. Lockfiles of others are still respected.
 
 ### Bugfixes
  * [#231](https://github.com/insilmaril/vym/pull/231) Build date uses UTC, so that builds are reproducible in different timezones
