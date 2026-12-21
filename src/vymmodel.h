@@ -336,6 +336,11 @@ class VymModel : public TreeModel {
     TreeItem *findUuid(const QUuid &i); // find MapObj by unique ID
     BranchItem* findBranchByAttribute(const QString &key, const QString &value);
 
+  public slots:  
+    void oembedDownloadFinished();
+
+  public:  
+    void updateDataClones(BranchItem *src);
     void test();
 
     ////////////////////////////////////////////
@@ -373,6 +378,11 @@ class VymModel : public TreeModel {
                          bool senderIsNoteEditor = false);
     bool loadNote(const QString &fn, BranchItem *bi = nullptr);   //!< Load note from file
     bool saveNote(const QString &fn);   //!< Save note to file
+
+    void setScript(const QString &s,    //!< Set script embedded in branch
+                         BranchItem *bi = nullptr);
+    QString getScript(BranchItem *bi = nullptr);    //!< Get script embedded in branch
+    void runScript(BranchItem *bi = nullptr);       //!< Run script embedded in branch
 
   private:
     BranchItem *findCurrent;  // next object in find process
@@ -482,6 +492,7 @@ class VymModel : public TreeModel {
 
   public:
     bool createXLink(XLink *l); //!< Create XLink, will create MO automatically if needed
+    BranchItem* createXLinkedClone(BranchItem *bi = nullptr);
     QColor getXLinkColor();
     int getXLinkWidth();
     Qt::PenStyle getXLinkStyle();
@@ -513,7 +524,7 @@ class VymModel : public TreeModel {
     */
 
   private:
-    BranchItem *addNewBranchInt(BranchItem *dst, int pos);
+    BranchItem *addNewBranchInt(BranchItem *dst, int pos = -2);
         // pos allows to add above/below
         // selection, or as child  at pos
   public:
@@ -534,9 +545,15 @@ class VymModel : public TreeModel {
         here, as for example moveUp or moving in MapEditor have
         different needs to call saveState
         Returns true if relinking was successful.
+
+        If selectAfter is given, this item is selected after relinking instead
+        of the relinked branches. This avoids selecting the moved branches,
+        which would scroll the view to the destination and temporary unscroll
+        a scrolled destination.
     */
     bool relinkBranch(BranchItem *branch, BranchItem *dst, int num_new = -1);
-    bool relinkBranches(QList <BranchItem*> branches, BranchItem *dst, int num_new = -1);
+    bool relinkBranches(QList <BranchItem*> branches, BranchItem *dst, int num_new = -1,
+                        TreeItem *selectAfter = nullptr);
     bool relinkImage(ImageItem *image, TreeItem *dst, int num_new = -1);
     bool relinkImages(QList <ImageItem*> images, TreeItem *dst, int num_new = -1);
 
@@ -595,6 +612,7 @@ class VymModel : public TreeModel {
     void setFlagByName(const QString &name, BranchItem *bi = nullptr, bool useGroups = true);
     void unsetFlagByName(const QString &name, BranchItem *bi = nullptr);
     void toggleFlagByName(const QString &name, BranchItem *bi = nullptr, bool useGroups = true);
+    void setFlagByUid(const QUuid &uid, BranchItem *bi = nullptr, bool useGroups = true, bool updateClones = true);
     void toggleFlagByUid(const QUuid &uid, BranchItem *bi = nullptr, bool useGroups = true);
     void setOnlyFlags(QList <QUuid> uids, BranchItem *bi);
     void clearFlags(BranchItem *bi = nullptr);
@@ -784,6 +802,12 @@ class VymModel : public TreeModel {
 
     QColor backgroundColor();
     void setBackgroundColor(QColor);
+
+    //! Set background color without saving state for undo and without
+    //! unsetting an existing background image. Used for live preview,
+    //! e.g. while a color is selected in BackgroundDialog
+    void previewBackgroundColor(const QColor &);
+
     bool loadBackgroundImage(const QString &);
     void setBackgroundImageName(const QString &);
     void unsetBackgroundImage();
@@ -933,6 +957,17 @@ class VymModel : public TreeModel {
     qreal getSelectionPenWidth();
     void setSelectionBrushColor(QColor);
     QColor getSelectionBrushColor();
+
+    //! Set pen and brush of selection box without saving state for undo.
+    //! Used for live preview, e.g. while a color is selected in SelectionDialog
+    void previewSelectionPen(const QPen &);
+    void previewSelectionBrush(const QBrush &);
+
+  private:
+    //! Redraw selection box after its pen or brush has changed
+    void updateSelectionBox();
+
+  public:
 
     ////////////////////////////////////////////
     // Slide related

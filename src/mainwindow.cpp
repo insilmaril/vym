@@ -53,6 +53,7 @@
 #include "scripteditor.h"
 #include "vym-wrapper.h"
 #include "scriptoutput.h"
+#include "selection-dialog.h"
 #include "settings.h"
 #include "shortcuts.h"
 #include "showtextdialog.h"
@@ -640,6 +641,16 @@ void Main::setupAPI()
     c = new Command("cut", Command::BranchOrImageSel);
     modelCommands.append(c);
 
+    c = new Command("execute", Command::AnySel, Command::ArrayPar);
+    c->addParameter(Command::StringPar, false, "Command to execute");
+    c->addParameter(Command::BoolPar, true,
+                    "Run command in background (not implemented yet)");
+    c->addParameter(Command::StringListPar, true, "List of arguments");
+    c->setComment("Execute a system command. Returns an object with "
+                  "'exitCode' and 'output'. Must be enabled in Settings menu. "
+                  "Background execution is not implemented yet.");
+    modelCommands.append(c);
+
     c = new Command("deleteAttribute", Command::BranchSel, Command::IntPar);
     c->setComment("Delete attribute with given key");
     c->addParameter(Command::StringPar, false, "Key of attribute to delete");
@@ -1101,6 +1112,10 @@ void Main::setupAPI()
     c->setComment("Return status of task");
     branchCommands.append(c);
 
+    c = new Command("getScript", Command::BranchSel, Command::StringPar);
+    c->setComment("Return script embedded in branch");
+    branchCommands.append(c);
+
     c = new Command("getUrl", Command::BranchSel, Command::StringPar);
     c->setComment("Return  url of branch");
     branchCommands.append(c);
@@ -1121,6 +1136,10 @@ void Main::setupAPI()
 
     c = new Command("hasNote", Command::BranchSel, Command::BoolPar);
     c->setComment("Check if branch has a note");
+    branchCommands.append(c);
+
+    c = new Command("hasScript", Command::BranchSel, Command::BoolPar);
+    c->setComment("Check if branch has an embedded script");
     branchCommands.append(c);
 
     c = new Command("hasRichTextHeading", Command::BranchSel, Command::BoolPar);
@@ -1192,6 +1211,10 @@ void Main::setupAPI()
 
     c = new Command("removeChildrenBranches", Command::BranchSel);
     c->setComment("Remove all children branches of branch");
+    branchCommands.append(c);
+
+    c = new Command("runScript", Command::BranchSel);
+    c->setComment("Run script embedded in branch");
     branchCommands.append(c);
 
     c = new Command("saveNote", Command::BranchSel);
@@ -1342,6 +1365,11 @@ void Main::setupAPI()
 
     c = new Command("setRotationSubtree", Command::BranchSel);
     c->addParameter(Command::IntPar, false, "Rotation angle of heading and subtree");
+    branchCommands.append(c);
+
+    c = new Command("setScript", Command::BranchSel);
+    c->addParameter(Command::StringPar, false, "Script to embed in branch");
+    c->setComment("Set script embedded in branch. An empty script removes it");
     branchCommands.append(c);
 
     c = new Command("setScaleAutoDesign", Command::BranchSel);
@@ -1681,10 +1709,10 @@ void Main::setupFileActions()
     actionFileExportLast = a;
     actionListFiles.append(a);
 
-    a = new QAction(tr("Webpage (HTML)...", "File export menu"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportHTML()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
+    fileExportMenu->addSeparator();
+
+    // Exports are sorted alphabetically, text based exports and exports for
+    // project planning are collected in their own submenus
 
     a = new QAction(tr("Confluence (HTML)...", "File export menu") + " " + " " +
                         tr("(still experimental)"),
@@ -1694,35 +1722,16 @@ void Main::setupFileActions()
     actionListFiles.append(a);
     actionFileExportConfluence = a;
 
-    a = new QAction( tr("Firefox Bookmarks", "File export menu") + 
+    a = new QAction(tr("CSV...") + " " + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportCSV()));
+    fileExportMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction( tr("Firefox Bookmarks", "File export menu") +
                         tr("(still experimental)"),
                     this);
     connect(a, SIGNAL(triggered()), this,
             SLOT(fileExportFirefoxBookmarks()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction(tr("Text (ASCII)...", "File export menu"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportASCII()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction(tr("Text (Markdown)...", "File export menu") + " " +
-                        tr("(still experimental)"),
-                    this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportMarkdown()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction(tr("Text with tasks", "File export menu") + " " +
-                        tr("(still experimental)"),
-                    this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportASCIITasks()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction(tr("Text (A&O report)...", "Export format"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportAO()));
     fileExportMenu->addAction(a);
     actionListFiles.append(a);
 
@@ -1731,9 +1740,28 @@ void Main::setupFileActions()
     fileExportMenu->addAction(a);
     actionListFiles.append(a);
 
+    a = new QAction("LibreOffice Impress...", this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportImpress()));
+    fileExportMenu->addAction(a);
+    actionListFiles.append(a);
+
     a = new QAction(tr("PDF%1", "File export menu").arg("..."), this);
     connect(a, SIGNAL(triggered()), this, SLOT(fileExportPDF()));
     fileExportMenu->addAction(a);
+    actionListFiles.append(a);
+
+    // Submenu with exports for project planning
+    fileExportProjectsMenu =
+        fileExportMenu->addMenu(tr("Projects", "File export menu"));
+
+    a = new QAction("OrgMode... " + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportOrgMode()));
+    fileExportProjectsMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction("Taskjuggler... " + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportTaskJuggler()));
+    fileExportProjectsMenu->addAction(a);
     actionListFiles.append(a);
 
     a = new QAction(tr("SVG%1", "File export menu").arg("..."), this);
@@ -1741,33 +1769,46 @@ void Main::setupFileActions()
     fileExportMenu->addAction(a);
     actionListFiles.append(a);
 
-    a = new QAction("LibreOffice Impress...", this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportImpress()));
+    // Submenu with text based exports
+    fileExportTextMenu =
+        fileExportMenu->addMenu(tr("Text", "File export menu"));
+
+    a = new QAction(tr("A&O report...", "Export format"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportAO()));
+    fileExportTextMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction("LaTeX... " + tr("(still experimental)"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportLaTeX()));
+    fileExportTextMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction(tr("Markdown...", "File export menu") + " " +
+                        tr("(still experimental)"),
+                    this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportMarkdown()));
+    fileExportTextMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction(tr("Plaintext...", "File export menu"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportASCII()));
+    fileExportTextMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction(tr("Plaintext with tasks", "File export menu") + " " +
+                        tr("(still experimental)"),
+                    this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportASCIITasks()));
+    fileExportTextMenu->addAction(a);
+    actionListFiles.append(a);
+
+    a = new QAction(tr("Webpage (HTML)...", "File export menu"), this);
+    connect(a, SIGNAL(triggered()), this, SLOT(fileExportHTML()));
     fileExportMenu->addAction(a);
     actionListFiles.append(a);
 
     a = new QAction("XML...", this);
     connect(a, SIGNAL(triggered()), this, SLOT(fileExportXML()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction(tr("CSV...") + " " + tr("(still experimental)"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportCSV()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction("Taskjuggler... " + tr("(still experimental)"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportTaskJuggler()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction("OrgMode... " + tr("(still experimental)"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportOrgMode()));
-    fileExportMenu->addAction(a);
-    actionListFiles.append(a);
-
-    a = new QAction("LaTeX... " + tr("(still experimental)"), this);
-    connect(a, SIGNAL(triggered()), this, SLOT(fileExportLaTeX()));
     fileExportMenu->addAction(a);
     actionListFiles.append(a);
 
@@ -1981,6 +2022,14 @@ void Main::setupEditActions()
     connect(a, SIGNAL(triggered()), this, SLOT(editAddMapCenter()));
     actionListFiles.append(a);
     actionAddMapCenter = a;
+
+    // Shortcut to add xlinked clone
+    a = new QAction(QPixmap(":/newmapcenter.png"),
+                    tr("Add XLinked Clone", "Canvas context menu"), this);
+    switchboard.addAction(a, "addClone", Qt::SHIFT | Qt::Key_C, shortcutScope, tag);
+    connect(a, SIGNAL(triggered()), this, SLOT(editAddClone()));
+    actionListFiles.append(a);
+    actionAddClone = a;
 
     // Shortcut to add branch
     a = new QAction(QPixmap(":/newbranch.png"),
@@ -2757,10 +2806,10 @@ void Main::setupFormatActions()
     connect(a, SIGNAL(triggered()), this, SLOT(formatSelectLinkColor()));
     actionFormatLinkColor = a;
 
-    a = new QAction(pix, tr("Set &Selection Color") + "...", this);
+    a = new QAction(pix, tr("Set &Selection box") + "...", this);
     formatMenu->addAction(a);
-    connect(a, SIGNAL(triggered()), this, SLOT(formatSelectSelectionColor()));
-    actionFormatSelectionColor = a;
+    connect(a, SIGNAL(triggered()), this, SLOT(formatSelection()));
+    actionFormatSelection = a;
 
     a = new QAction(pix, tr("Set &Background color and image") + "...", this);
     formatMenu->addAction(a);
@@ -3157,9 +3206,13 @@ void Main::setupFlagActions()
 
     // Create System Flags
 
-    // Tasks
+    // Clones  (Origin: https://uxwing.com/link-hyperlink-color-icon/ )
+    setupFlag(":/flag-clone-original.svg", Flag::SystemFlag, "system-clone-original",
+              "Clone (original)");
+    setupFlag(":/flag-clone.svg", Flag::SystemFlag, "system-clone",
+              "Clone");
 
-    // Origin: ./share/icons/oxygen/48x48/status/task-reject.png
+    // Tasks (Origin: ./share/icons/oxygen/48x48/status/task-reject.png )
     flag = setupFlag(":/flag-task-new.svg", Flag::SystemFlag, "system-task-new",
                      tr("Note", "SystemFlag"));
     flag->setGroup("system-tasks");
@@ -3192,6 +3245,9 @@ void Main::setupFlagActions()
 
     setupFlag(":/flag-note.svg", Flag::SystemFlag, "system-note",
               tr("Note", "SystemFlag"));
+
+    setupFlag(":/script-run.svg", Flag::SystemFlag, "system-script",
+              tr("Script: Click to run, Shift-Click to edit", "SystemFlag"));
 
     setupFlag(":/flag-url.svg", Flag::SystemFlag, "system-url",
               tr("URL", "SystemFlag"));
@@ -3610,6 +3666,17 @@ void Main::setupSettingsActions()
     connect(a, SIGNAL(triggered()), this, SLOT(settingsActionLog()));
     settingsMenu->addAction(a);
 
+    a = new QAction(
+        tr("Allow scripts to execute system commands", "Settings action"),
+        this);
+    a->setCheckable(true);
+    a->setChecked(
+        settings.value("/scripting/executeCommandEnabled", false).toBool());
+    connect(a, SIGNAL(triggered()), this,
+            SLOT(settingsToggleExecuteCommand()));
+    settingsMenu->addAction(a);
+    actionSettingsToggleExecuteCommand = a;
+
     settingsMenu->addSeparator();
 
     a = new QAction(tr("Select branch after adding it", "Settings action"),
@@ -3769,6 +3836,7 @@ void Main::setupContextMenus()
     branchAddContextMenu->addAction(actionPaste);
     branchAddContextMenu->addAction(actionLoadImage);
     branchAddContextMenu->addAction(actionAddMapCenter);
+    branchAddContextMenu->addAction(actionAddClone);
     branchAddContextMenu->addSeparator();
     branchAddContextMenu->addAction(actionAddBranch);
     branchAddContextMenu->addAction(actionAddBranchBefore);
@@ -3916,7 +3984,7 @@ void Main::setupContextMenus()
     canvasContextMenu->addSeparator();
 
     canvasContextMenu->addAction(actionFormatLinkColor);
-    canvasContextMenu->addAction(actionFormatSelectionColor);
+    canvasContextMenu->addAction(actionFormatSelection);
     canvasContextMenu->addAction(actionFormatBackground);
 
     canvasContextMenu->addSeparator();
@@ -4368,10 +4436,12 @@ void Main::editorChanged()
                          findResultWidget->getSearchNotes());
     }
 
-    // Update BranchPropertyEditor to reflect the map of the current tab.
-    // Selection does not change when switching tabs, so changeSelection()
-    // is not triggered and the editor would still show the previous map.
+    // Update BranchPropertyEditor and ScriptEditor to reflect the map of the
+    // current tab. Selection does not change when switching tabs, so
+    // changeSelection() is not triggered and the editors would still show the
+    // previous map.
     branchPropertyEditor->setModel(vm);
+    scriptEditor->updateBranchScript(vm);
 
     // Update actions to in menus and toolbars according to editor
     updateActions();
@@ -5908,6 +5978,13 @@ void Main::editAddMapCenter()
     }
 }
 
+void Main::editAddClone()
+{
+    VymModel *m = currentModel();
+    if (m)
+        m->select(m->createXLinkedClone());
+}
+
 void Main::editAddBranch()
 {
     VymModel *m = currentModel();
@@ -6405,17 +6482,12 @@ void Main::formatSelectLinkColor()
     }
 }
 
-void Main::formatSelectSelectionColor() // FEATURE #157  no Pen/Brush support yet
+void Main::formatSelection()
 {
     VymModel *m = currentModel();
     if (m) {
-        QColor col = QColorDialog::getColor(
-                m->getSelectionBrushColor(),
-                this,
-                tr("Color of selection box","Mainwindow"),
-                QColorDialog::ShowAlphaChannel);
-        m->setSelectionPenColor(col);
-        m->setSelectionBrushColor(col);
+        SelectionDialog dia(m);
+        dia.exec();
     }
 }
 
@@ -6743,6 +6815,31 @@ void Main::settingsToggleAnimation()
                       actionSettingsUseAnimation->isChecked());
 }
 
+void Main::settingsToggleExecuteCommand()
+{
+    bool enable = actionSettingsToggleExecuteCommand->isChecked();
+
+    if (enable) {
+        // Warn the user about the security implications before enabling
+        QMessageBox::StandardButton b = QMessageBox::warning(
+            this, tr("Warning"),
+            tr("Allowing scripts to execute system commands is a security "
+               "risk: a malicious map or script could run arbitrary commands "
+               "on your system with your privileges.\n\n"
+               "Only enable this if you trust the maps and scripts you open.\n\n"
+               "Do you really want to enable command execution from scripts?"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+
+        if (b != QMessageBox::Yes) {
+            // User declined: revert the menu entry
+            actionSettingsToggleExecuteCommand->setChecked(false);
+            return;
+        }
+    }
+
+    settings.setValue("/scripting/executeCommandEnabled", enable);
+}
+
 void Main::settingsToggleDownloads() { vymDownloadsEnabled(true); }
 
 bool Main::settingsConfluence()
@@ -6894,6 +6991,20 @@ void Main::toggleScriptEditor()
         focusScriptEditor();
 }
 
+void Main::editBranchScript()
+{
+    scriptEditor->parentWidget()->show();
+    actionViewToggleScriptEditor->setChecked(true);
+    scriptEditor->setFocusBranchScript();
+}
+
+void Main::runBranchScript()
+{
+    VymModel *m = currentModel();
+    if (m)
+        m->runScript();
+}
+
 void Main::focusScriptOutput()
 {
     scriptOutput->parentWidget()->show();
@@ -7023,6 +7134,11 @@ void Main::updateNoteEditor(TreeItem *ti)
     noteEditor->setTitle();
 }
 
+void Main::updateScriptEditor(BranchItem *bi)
+{
+    scriptEditor->reloadBranchScript(bi);
+}
+
 void Main::updateHeadingEditor(TreeItem *ti)
 {
     VymModel *m = currentModel();
@@ -7066,6 +7182,9 @@ void Main::changeSelection(VymModel *model, const QItemSelection &,
 
     if (model && model == currentModel()) {
         BranchItem *selbi = model->getSelectedBranch();
+
+        // Update script editor, it takes care of multiple selected branches
+        scriptEditor->updateBranchScript(model);
 
         // Update satellites
         if (!selbi || model->getSelectedBranches().size() != 1) {
@@ -7253,7 +7372,7 @@ void Main::updateActions()
         pix.fill(m->mapDesign()->backgroundColor());
         actionFormatBackground->setIcon(pix);
         pix.fill(m->getSelectionBrushColor());
-        actionFormatSelectionColor->setIcon(pix);
+        actionFormatSelection->setIcon(pix);
         pix.fill(m->mapDesign()->defaultLinkColor());
         actionFormatLinkColor->setIcon(pix);
 
@@ -7907,6 +8026,7 @@ void Main::helpShortcuts()
 {
     ShowTextDialog dia;
     dia.useFixedFont(true);
+    dia.setUseSearch(true);
     dia.setText(switchboard.getASCII());
     dia.exec();
 }

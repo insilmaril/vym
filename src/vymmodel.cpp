@@ -2218,8 +2218,103 @@ BranchItem* VymModel::findBranchByAttribute(const QString &key, const QString &v
     return nullptr;
 }
 
+void VymModel::oembedDownloadFinished()	// FIXME-2 move to downloads-finished methods
+{
+    DownloadAgent *agent = static_cast<DownloadAgent *>(sender());
+    if (agent->isSuccess()) {
+        QString page;
+        if (loadStringFromDisk(agent->getDestination(), page)) {
+            QJsonDocument jsdoc;
+            jsdoc = QJsonDocument::fromJson(page.toUtf8());
+            QString fullReplyFormatted = QString(jsdoc.toJson(QJsonDocument::Indented));
+            vout << fullReplyFormatted << Qt::endl;;
+
+            QJsonObject pageObj = jsdoc.object();
+            QString title = pageObj["title"].toString();
+            qDebug() << "Title: " << title << agent->itemId();
+            TreeItem *ti = findUuid(agent->itemId());
+            if (ti)
+                setHeadingPlainText("YT: " + title, ti);
+        }
+    }
+}
+
+void VymModel::updateDataClones(BranchItem *src) // FIXME-3 Missing mapdesign flags to decide what get's cloned
+{
+    if (!src) return;
+
+    QList <BranchItem*> branches;
+    for (int i = 0; i < src->xlinkCount(); i++) {
+        XLinkItem* xli = src->getXLinkItemNum(i);
+        if (xli) {
+            XLink* xl = xli->getXLink();
+            if (xl->relation() == "system-isCloneOf" && xl->getBeginBranch())
+                branches << xl->getBeginBranch();
+        }
+    }
+
+    // qDebug() << __func__ << " src=" << src << " branches:" << branches;
+    foreach (BranchItem *dst, branches) {
+        // Heading and color
+        dst->setHeading(src->heading());
+        dst->setHeadingColor(src->headingColor());
+
+        // Frames
+        QColor bg_src = src->getBackgroundColor(src);
+        if (bg_src != mapDesignInt->backgroundColor()) {
+            setFrameType(true, FrameContainer::Rectangle, dst);
+            setFrameBrushColor(true, bg_src, dst);
+        } else
+            setFrameType(true, FrameContainer::NoFrame, dst);
+
+        // Flags
+        QList <QUuid> srcFlags = src->activeFlagUids();
+
+        dst->deactivateAllStandardFlags();
+        foreach(auto id, srcFlags)
+            setFlagByUid(id, dst, false, false);
+
+	// Tasks
+	Task *task_src = src->getTask();
+	Task *task_dst = dst->getTask();
+	if (task_src) {
+	    if (!task_dst)
+		task_dst = taskModel->createTask(dst);
+	    task_dst->copy(task_src);
+	    dst->updateTaskFlag();
+	} else {
+	    if (task_dst)
+		taskModel->deleteTask(task_dst);
+	}
+
+        emitDataChanged(dst);
+	reposition();
+    }
+}
+
 void VymModel::test()
 {
+    // Get oembed info
+    // https://oembed.com/
+
+    QList <BranchItem*>  selbis = getSelectedBranches();
+    foreach(auto selbi, selbis) {
+        QString url = selbi->url();
+        if (url.isEmpty() || !url.contains("youtube"))
+            continue;
+
+        url.replace(":", "%3A");
+        url.replace("?", "%3F");
+        url = "https://www.youtube.com/oembed?url=" + url + "&format=json";
+
+        DownloadAgent *agent = new DownloadAgent(url);
+        agent->setItemId(selbi->getUuid());
+        connect(agent, SIGNAL(downloadFinished()), this,
+                SLOT(oembedDownloadFinished()));
+        QTimer::singleShot(0, agent, SLOT(execute()));
+    }
+    return;
+
     // Print item structure
     foreach (TreeItem *ti, getSelectedItems()) {
         if (ti->hasTypeBranch()) {
@@ -2442,45 +2537,65 @@ void VymModel::setHeading(const VymText &vt, TreeItem *ti)
     h_new = vt;
     QString s = vt.getTextASCII();
 
-    TreeItem *selti = getSelectedItem(ti);
+    QList <TreeItem*> seltis = getSelectedItems(ti);
+    foreach (auto selti, seltis) {
+        if (selti && selti->hasTypeBranchOrImage()) {
+            h_old = selti->heading();
+            if (h_old == h_new)
+                return;
 
-    if (selti && selti->hasTypeBranchOrImage()) {
-        h_old = selti->heading();
-        if (h_old == h_new)
-            return;
+            BranchItem *selbi = nullptr;
+            QString tiv;    // ti variable in script
+            if (selti->hasTypeBranch()) {
+                selbi = (BranchItem*)selti;
+                tiv = setBranchVar(selbi) + "b.";
+            } else
+                tiv = setImageVar((ImageItem*)selti) + "i.";
 
-        QString tiv;    // ti variable in script
-        if (selti->hasTypeBranch())
-            tiv = setBranchVar((BranchItem*)selti) + "b.";
-        else
-            tiv = setImageVar((ImageItem*)selti) + "i.";
+            BranchItem *pi = nullptr;
+	    if (selbi)
+		// parentOfClone is not available for images
+		pi = selbi->parentOfClone();
 
-        QString uc, rc;
-        if (h_old.isRichText())
-            uc = QString("%1setHeadingRichText(\"%2\");").arg(tiv, quoteQuotes(h_old.getText()));
-        else
-            uc = QString("%1setHeadingText(\"%2\");").arg(tiv, quoteQuotes(h_old.getText()));
-        if (h_new.isRichText())
-            rc = QString("%1setHeadingRichText(\"%2\");").arg(tiv, quoteQuotes(h_new.getText()));
-        else
-            rc = QString("%1setHeadingText(\"%2\");").arg(tiv, quoteQuotes(h_new.getText()));
+            if (pi) {
+                setHeading(vt, pi);
+            } else {
+                // Update heading
+                QString uc, rc;
+                if (h_old.isRichText())
+                    uc = QString("%1setHeadingRichText(\"%2\");").arg(tiv, quoteQuotes(h_old.getText()));
+                else
+                    uc = QString("%1setHeadingText(\"%2\");").arg(tiv, quoteQuotes(h_old.getText()));
+                if (h_new.isRichText())
+                    rc = QString("%1setHeadingRichText(\"%2\");").arg(tiv, quoteQuotes(h_new.getText()));
+                else
+                    rc = QString("%1setHeadingText(\"%2\");").arg(tiv, quoteQuotes(h_new.getText()));
 
-        QString comment = QString("Set heading of %1 to \"%2\"").arg(getObjectName(selti), s);
+                QString comment = QString("Set heading of %1 to \"%2\"").arg(getObjectName(selti), s);
 
-        logAction(rc, comment, __func__);
+                logAction(rc, comment, __func__);
 
-        saveState( uc, rc, comment);
+                saveState( uc, rc, comment);
 
-        // After adding branches or MapCenters interactively we might want to end an undo script
-        saveStateEndScript();
+                // After adding branches or MapCenters interactively we might want to end an undo script
+                saveStateEndScript();
 
-        selti->setHeading(vt);
-        emitDataChanged(selti);
-        emitUpdateQueries();
-        mainWindow->updateHeadingEditor(selti);    // Update HeadingEditor with new heading (if required)
-        reposition();
-    } else
-        qWarning() << "VM::setHeading has no branch or image selected!";
+                selti->setHeading(vt);
+                emitDataChanged(selti);
+
+                // Update clones
+                if (selbi && selbi->hasClones)
+                    updateDataClones(selbi);
+
+            }
+        } else
+            // selti is neither branch nor image
+            qWarning() << "VM::setHeading has no branch or image selected!";
+    } // Iterating seltis
+
+    emitUpdateQueries();
+    mainWindow->updateHeadingEditor(seltis.first());    // Update HeadingEditor with new heading (if required)
+    reposition();
 }
 
 void VymModel::setHeadingPlainText(const QString &s, TreeItem *ti)
@@ -2611,6 +2726,65 @@ bool VymModel::saveNote(const QString &fn)
     return false;
 }
 
+void VymModel::setScript(const QString &s, BranchItem *bi)
+{
+    BranchItem *selbi = getSelectedBranch(bi);
+    if (!selbi)
+        return;
+
+    QString script_old = selbi->getScript();
+    if (script_old == s)
+        return;
+
+    QString uc = QString("setScript(\"%1\");").arg(quoteJS(script_old));
+    QString rc = QString("setScript(\"%1\");").arg(quoteJS(s));
+    QString comment;
+    if (s.isEmpty())
+        comment = QString("Remove script from %1").arg(getObjectName(selbi));
+    else
+        comment = QString("Set script of %1 to \"%2\"")
+                      .arg(getObjectName(selbi), s.left(40));
+
+    logAction(rc, comment, __func__);
+
+    saveStateBranch(selbi, uc, rc, comment);
+
+    // Flag needs to be updated, if script was added or removed
+    bool flagChanged = selbi->setScript(s);
+
+    // Script might be shown in ScriptEditor, e.g. after undo/redo
+    mainWindow->updateScriptEditor(selbi);
+
+    emitDataChanged(selbi);
+
+    if (flagChanged)
+        reposition();
+}
+
+QString VymModel::getScript(BranchItem *bi)
+{
+    BranchItem *selbi = getSelectedBranch(bi);
+    if (selbi)
+        return selbi->getScript();
+
+    return QString();
+}
+
+void VymModel::runScript(BranchItem *bi)
+{
+    BranchItem *selbi = getSelectedBranch(bi);
+    if (!selbi)
+        return;
+
+    if (!selbi->hasScript()) {
+        logWarning(QString("No script found in %1").arg(getObjectName(selbi)),
+                   __func__);
+        return;
+    }
+
+    mainWindow->runScript(selbi->getScript());
+}
+
 void VymModel::findDuplicateURLs() // FIXME-3 Feature needs GUI for viewing
 {
     // Generate multimap containing _all_ URLs and branches
@@ -2719,23 +2893,37 @@ void VymModel::setUrl(QString url, bool updateFromCloud, BranchItem *bi)
 
         if (!url.isEmpty()) {
             if (updateFromCloud) {    // FIXME-3 use oembed.com also for Youtube and other cloud providers
-                // Check for Jira
-                JiraAgent agent;
-                if (agent.setTicket(url)) {
-                    logInfo("Preparing to get data from Jira for URL: " + url, __func__);
-                    setAttribute(bi, "Jira.key", agent.key());
+                if (url.contains("youtube")) {  // FIXME-2 CHeck Urls for shorts and playlists
 
-                    // Initially set heading with ticket Id
-                    setHeading(agent.key(), bi);
+                    url.replace(":", "%3A");
+                    url.replace("?", "%3F");
+                    url = "https://www.youtube.com/oembed?url=" + url + "&format=json";
 
-                    // Then try to update heading from Jira
-                    getJiraData(false, bi);
+                    DownloadAgent *agent = new DownloadAgent(url);
+                    agent->setItemId(bi->getUuid());
+                    connect(agent, SIGNAL(downloadFinished()), this,
+                            SLOT(oembedDownloadFinished()));
+                    QTimer::singleShot(0, agent, SLOT(execute()));
+                } else {
+
+                    // Check for Jira
+                    JiraAgent agent;
+                    if (agent.setTicket(url)) {
+                        logInfo("Preparing to get data from Jira for URL: " + url, __func__);
+                        setAttribute(bi, "Jira.key", agent.key());
+
+                        // Initially set heading with ticket Id
+                        setHeading(agent.key(), bi);
+
+                        // Then try to update heading from Jira
+                        getJiraData(false, bi);
+                    }
+
+                    // Check for Confluence
+                    if (bi->urlType() != TreeItem::JiraUrl)
+                        setConfluencePageDetails(false);
                 }
-
-                // Check for Confluence
-                if (bi->urlType() != TreeItem::JiraUrl)
-                    setConfluencePageDetails(false);
-            }
+            }   // update from cloud
         } else {
             // url == ""
             AttributeItem *ai = getAttributeByKey("Jira.issueUrl", bi);
@@ -2743,7 +2931,6 @@ void VymModel::setUrl(QString url, bool updateFromCloud, BranchItem *bi)
                 deleteItem(ai);
         }
         updateJiraFlag(bi); // Implicitly calls setUrlType()
-
 
         emitDataChanged(bi);
         reposition();
@@ -2882,6 +3069,10 @@ void VymModel::setFrameType(const bool &useInnerFrame, const FrameContainer::Fra
             saveStateEndScript();
 
         emitDataChanged(selbi);
+
+        // Update clones
+        if (selbi && selbi->hasClones)
+            updateDataClones(selbi);
     }
 
     if (!selbis.isEmpty()) {
@@ -2942,6 +3133,11 @@ void VymModel::setFrameBrushColor(
             saveStateBranch(selbi, uc, rc, comment);
 
             bc->setFrameBrushColor(useInnerFrame, col);
+
+            if (selbi->hasClones) { // if selbi->isClone then bg-color is used for frames of clones
+				    // Parents of clones are not updated.
+                updateDataClones(selbi);
+            }
         }
         emitDataChanged(selbi);  // Notify HeadingEditor to eventually change BG color
         branchPropertyEditor->updateControls();
@@ -3482,22 +3678,30 @@ void VymModel::toggleTask(BranchItem *bi)
 {
     QList<BranchItem *> selbis = getSelectedBranches(bi);
     foreach (auto selbi, selbis) {
-        QString uc = "toggleTask();";
-        QString comment = QString("Toggle task of %1").arg(getObjectName(selbi));
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+	    toggleTask(pi);
+	} else {
+	    QString uc = "toggleTask();";
+	    QString comment = QString("Toggle task of %1").arg(getObjectName(selbi));
 
-        logAction(uc, comment, __func__);
+	    logAction(uc, comment, __func__);
 
-        saveStateBranch( selbi, uc, uc, comment);
-        Task *task = selbi->getTask();
-        if (!task) {
-            task = taskModel->createTask(selbi);
-            taskEditor->select(task);
-        }
-        else
-            taskModel->deleteTask(task);
+	    saveStateBranch( selbi, uc, uc, comment);
+	    Task *task = selbi->getTask();
+	    if (!task) {
+		task = taskModel->createTask(selbi);
+		taskEditor->select(task);
+	    }
+	    else
+		taskModel->deleteTask(task);
 
-        emitDataChanged(selbi);
-        reposition();
+	    if (selbi->hasClones)
+		updateDataClones(selbi);
+
+	    emitDataChanged(selbi);
+	    reposition();
+	}
     }
 }
 
@@ -3506,30 +3710,38 @@ bool VymModel::cycleTaskStatus(BranchItem *bi, bool reverse)
     bool repositionRequired = false;
     QList<BranchItem *> selbis = getSelectedBranches(bi);
     foreach (BranchItem *selbi, selbis) {
-        Task *task = selbi->getTask();
-        if (task) {
-            QString uc, rc;
-            if (!reverse) {
-                uc = "cycleTask(true);";
-                rc = "cycleTask();";
-            } else {
-                uc = "cycleTask();";
-                rc = "cycleTask(true);";
-            }
-            QString comment = QString("Cycle task of %1").arg(getObjectName(selbi));
+	BranchItem *pi = selbi->parentOfClone();
+	if (pi) 
+	    cycleTaskStatus(pi, reverse);
+	else {
+	    Task *task = selbi->getTask();
+	    if (task) {
+		QString uc, rc;
+		if (!reverse) {
+		    uc = "cycleTask(true);";
+		    rc = "cycleTask();";
+		} else {
+		    uc = "cycleTask();";
+		    rc = "cycleTask(true);";
+		}
+		QString comment = QString("Cycle task of %1").arg(getObjectName(selbi));
 
-            logAction(rc, comment, __func__);
+		logAction(rc, comment, __func__);
 
-            saveStateBranch(selbi, uc, rc, comment);
+		saveStateBranch(selbi, uc, rc, comment);
 
-            task->cycleStatus(reverse);
-            task->setDateModification();
+		task->cycleStatus(reverse);
+		task->setDateModification();
 
-            // make sure task is still visible  // FIXME-3 for multi-selections?
-            taskEditor->select(task);
-            emitDataChanged(selbi);
-            repositionRequired = true;
-        }
+		// make sure task is still visible  // FIXME-3 for multi-selections?
+		taskEditor->select(task);
+		emitDataChanged(selbi);
+		repositionRequired = true;
+
+		if (selbi->hasClones)
+		    updateDataClones(selbi);
+	    }
+	}
     }
     if (repositionRequired) {
         reposition();
@@ -3543,137 +3755,147 @@ bool VymModel::setTaskSleep(const QString &s, BranchItem *bi) // FIXME-4 (WIP) R
     bool ok = false;
     QList<BranchItem *> selbis = getSelectedBranches(bi);
     foreach (auto selbi, selbis) {
-        Task *task = selbi->getTask();
-        if (task) {
-            QDateTime oldAlarmTime = task->alarmTime();
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+	    ok = setTaskSleep(s, pi);
+	} else {
+	    Task *task = selbi->getTask();
+	    if (task) {
+		QDateTime oldAlarmTime = task->alarmTime();
 
-            // Parse the string, which could be days, hours or one of several
-            // time formats
+		// Parse the string, which could be days, hours or one of several
+		// time formats
 
-            if (s == "0") {
-                // Reset sleep time and wake up task
-                ok = task->setSecsSleep(0);
-            }
-            else {
-                static QRegularExpression re;
+		if (s == "0") {
+		    // Reset sleep time and wake up task
+		    ok = task->setSecsSleep(0);
+		}
+		else {
+		    static QRegularExpression re;
 
-                // Only digits considered as days
-                re.setPattern("^\\s*(\\d+)\\s*$");
-                re.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
-                QRegularExpressionMatch match = re.match(s);
-                if (match.hasMatch()) {
-                    ok = task->setDaysSleep(match.captured(1).toInt());
-                }
-                else {
-                    // Digit followed by "h", considered as hours
-                    re.setPattern("^\\s*(\\d+)\\s*h\\s*$");
-                    match = re.match(s);
-                    if (match.hasMatch()) {
-                        ok = task->setHoursSleep(match.captured(1).toInt());
-                    }
-                    else {
-                        // Digits followed by "w", considered as weeks
-                        re.setPattern("^\\s*(\\d+)\\s*w\\s*$");
-                        match = re.match(s);
-                        if (match.hasMatch()) {
-                            ok = task->setDaysSleep(7 * match.captured(1).toInt());
-                        }
-                        else {
-                            // Digits followed by "s", considered as seconds
-                            re.setPattern("^\\s*(\\d+)\\s*s\\s*$");
-                            match = re.match(s);
-                            if (match.hasMatch()) {
-                                ok = task->setSecsSleep(match.captured(1).toInt());
-                            }
-                            else {
-                                // Try setting ISO date YYYY-MM-DDTHH:mm:ss
-                                ok = task->setDateSleep(s);
+		    // Only digits considered as days
+		    re.setPattern("^\\s*(\\d+)\\s*$");
+		    re.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+		    QRegularExpressionMatch match = re.match(s);
+		    if (match.hasMatch()) {
+			ok = task->setDaysSleep(match.captured(1).toInt());
+		    }
+		    else {
+			// Digit followed by "h", considered as hours
+			re.setPattern("^\\s*(\\d+)\\s*h\\s*$");
+			match = re.match(s);
+			if (match.hasMatch()) {
+			    ok = task->setHoursSleep(match.captured(1).toInt());
+			}
+			else {
+			    // Digits followed by "w", considered as weeks
+			    re.setPattern("^\\s*(\\d+)\\s*w\\s*$");
+			    match = re.match(s);
+			    if (match.hasMatch()) {
+				ok = task->setDaysSleep(7 * match.captured(1).toInt());
+			    }
+			    else {
+				// Digits followed by "s", considered as seconds
+				re.setPattern("^\\s*(\\d+)\\s*s\\s*$");
+				match = re.match(s);
+				if (match.hasMatch()) {
+				    ok = task->setSecsSleep(match.captured(1).toInt());
+				}
+				else {
+				    // Try setting ISO date YYYY-MM-DDTHH:mm:ss
+				    ok = task->setDateSleep(s);
 
-                                if (!ok) {
-                                    // German format, e.g. "24.12.2012"
-                                    re.setPattern("(\\d+)\\.(\\d+)\\.(\\d+)");
-                                    re.setPatternOptions(QRegularExpression::NoPatternOption);
-                                    match = re.match(s);
-                                    if (match.hasMatch()) {
-                                        QDateTime d(
-                                            QDate(match.captured(3).toInt(),
-                                                  match.captured(2).toInt(),
-                                                  match.captured(1).toInt()).startOfDay());
-                                        ok = task->setDateSleep(d); 
-                                    }
-                                    else {
-                                        // Short German format, e.g. "24.12."
-                                        re.setPattern("(\\d+)\\.(\\d+)\\.");
-                                        re.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
-                                        match = re.match(s);
-                                        if (match.hasMatch()) {
-                                            int month = match.captured(2).toInt();
-                                            int day = match.captured(1).toInt();
-                                            int year =
-                                                QDate::currentDate().year();
-                                            QDateTime d(QDate(year, month, day).startOfDay());
-                                            // d = QDate(year, month,
-                                            // day).startOfDay();
-                                            if (QDateTime::currentDateTime()
-                                                    .daysTo(d) < 0) {
-                                                year++;
-                                                d = QDateTime(
-                                                    QDate(year, month, day).startOfDay());
-                                                // d = QDate(year, month,
-                                                // day).startOfDay();
-                                            }
-                                            ok = task->setDateSleep(d);
-                                        }
-                                        else {
-                                            // Time HH:MM
-                                            re.setPattern("(\\d+)\\:(\\d+)");
-                                            match = re.match(s);
-                                            if (match.hasMatch()) {
-                                                int hour = match.captured(1).toInt();
-                                                int min = match.captured(2).toInt();
-                                                QDateTime d(
-                                                    QDate::currentDate(),
-                                                    QTime(hour, min));
-                                                ok = task->setDateSleep(d);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+				    if (!ok) {
+					// German format, e.g. "24.12.2012"
+					re.setPattern("(\\d+)\\.(\\d+)\\.(\\d+)");
+					re.setPatternOptions(QRegularExpression::NoPatternOption);
+					match = re.match(s);
+					if (match.hasMatch()) {
+					    QDateTime d(
+						QDate(match.captured(3).toInt(),
+						      match.captured(2).toInt(),
+						      match.captured(1).toInt()).startOfDay());
+					    ok = task->setDateSleep(d); 
+					}
+					else {
+					    // Short German format, e.g. "24.12."
+					    re.setPattern("(\\d+)\\.(\\d+)\\.");
+					    re.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+					    match = re.match(s);
+					    if (match.hasMatch()) {
+						int month = match.captured(2).toInt();
+						int day = match.captured(1).toInt();
+						int year =
+						    QDate::currentDate().year();
+						QDateTime d(QDate(year, month, day).startOfDay());
+						// d = QDate(year, month,
+						// day).startOfDay();
+						if (QDateTime::currentDateTime()
+							.daysTo(d) < 0) {
+						    year++;
+						    d = QDateTime(
+							QDate(year, month, day).startOfDay());
+						    // d = QDate(year, month,
+						    // day).startOfDay();
+						}
+						ok = task->setDateSleep(d);
+					    }
+					    else {
+						// Time HH:MM
+						re.setPattern("(\\d+)\\:(\\d+)");
+						match = re.match(s);
+						if (match.hasMatch()) {
+						    int hour = match.captured(1).toInt();
+						    int min = match.captured(2).toInt();
+						    QDateTime d(
+							QDate::currentDate(),
+							QTime(hour, min));
+						    ok = task->setDateSleep(d);
+						}
+					    }
+					}
+				    }
+				}
+			    }
+			}
+		    }
+		}
 
-            if (ok) {
-                QString oldAlarmTimeString;
-                if (oldAlarmTime.isValid())
-                    oldAlarmTimeString = oldAlarmTime.toString(Qt::ISODate);
-                else
-                    oldAlarmTimeString = "1970-01-26T00:00:00"; // Some date long ago...
+		if (ok) {
+		    QString oldAlarmTimeString;
+		    if (oldAlarmTime.isValid())
+			oldAlarmTimeString = oldAlarmTime.toString(Qt::ISODate);
+		    else
+			oldAlarmTimeString = "1970-01-26T00:00:00"; // Some date long ago...
 
-                QString newAlarmTimeString = task->alarmTime().toString(Qt::ISODate);
-                task->setDateModification();
-                selbi->updateTaskFlag(); // If tasks changes awake mode, then
-                                         // flag needs to change
-                QString bv = setBranchVar(selbi);
-                QString uc = QString("setTaskSleep (\"%1\")").arg(oldAlarmTimeString);
-                QString rc = QString("setTaskSleep (\"%1\")").arg(newAlarmTimeString);
-                QString comment = "Set sleep time for task";
+		    QString newAlarmTimeString = task->alarmTime().toString(Qt::ISODate);
+		    task->setDateModification();
+		    selbi->updateTaskFlag(); // If tasks changes awake mode, then
+					     // flag needs to change
+		    QString bv = setBranchVar(selbi);
+		    QString uc = QString("setTaskSleep (\"%1\")").arg(oldAlarmTimeString);
+		    QString rc = QString("setTaskSleep (\"%1\")").arg(newAlarmTimeString);
+		    QString comment = "Set sleep time for task";
 
-                logAction(rc, comment, __func__);  // FIXME-3 Logging command should be done before actual change. 
-                                                    // Would require separate checks in task, if new alarmTime is valid
+		    logAction(rc, comment, __func__);  // FIXME-3 Logging command should be done before actual change. 
+							// Would require separate checks in task, if new alarmTime is valid
 
-                saveStateBranch(selbi, uc, rc, comment);
+		    saveStateBranch(selbi, uc, rc, comment);
 
-                emitDataChanged(selbi);
-                reposition();
-            }
+		    emitDataChanged(selbi);
+		    reposition();
+		}
 
-        } // Found task
-        if (!ok)
-            return false;
-    }     // Looping over selected branches
+	    } // Found task
+
+	    if (!ok)
+		return false;
+
+	    if (selbi->hasClones)
+		updateDataClones(selbi);
+
+	} // Not a cloned branch 
+    } // Looping over selected branches
     return ok;
 }
 
@@ -3682,17 +3904,25 @@ void VymModel::setTaskPriorityDelta(const int &pd, BranchItem *bi)
     QList<BranchItem *> selbis = getSelectedBranches(bi);
 
     foreach (BranchItem *selbi, selbis) {
-        Task *task = selbi->getTask();
-        if (task) {
-            QString bv = setBranchVar(selbi);
-            QString uc = QString("setTaskPriorityDelta (%1)").arg(task->getPriorityDelta());
-            QString rc = QString("setTaskPriorityDelta (%1)").arg(pd);
-            QString comment = "Set delta for priority of task";
-            logAction(rc, comment, __func__);
-            saveStateBranch(selbi, uc, rc, comment);
-            task->setPriorityDelta(pd);
-            emitDataChanged(selbi);
-        }
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+	    setTaskPriorityDelta(pd, pi);
+	} else {
+	    Task *task = selbi->getTask();
+	    if (task) {
+		QString bv = setBranchVar(selbi);
+		QString uc = QString("setTaskPriorityDelta (%1)").arg(task->getPriorityDelta());
+		QString rc = QString("setTaskPriorityDelta (%1)").arg(pd);
+		QString comment = "Set delta for priority of task";
+		logAction(rc, comment, __func__);
+		saveStateBranch(selbi, uc, rc, comment);
+		task->setPriorityDelta(pd);
+		emitDataChanged(selbi);
+
+		if (selbi->hasClones)
+		    updateDataClones(selbi);
+	    }
+	}
     }
 }
 
@@ -4276,6 +4506,41 @@ bool VymModel::createXLink(XLink *xlink)
     return true;
 }
 
+BranchItem* VymModel::createXLinkedClone(BranchItem *bi)   // FIXME-2 saveState and command missing
+{
+    // Testing clones
+    BranchItem *selbi = getSelectedBranch(bi);
+    if (!selbi)
+        return nullptr;
+
+    if (selbi->isClone)
+        // Don't clone clones
+        return nullptr;
+
+    // Create clone
+    BranchItem *newbi = addNewBranchInt(selbi);
+
+    XLink *newXLink = new XLink(this);
+    newXLink->setBeginBranch(newbi);
+    newXLink->setEndBranch(selbi);
+    newXLink->createXLinkObj();
+
+    createXLink(newXLink);
+
+    QPen pen = newXLink->getPen();
+    pen.setStyle(Qt::DotLine);
+    newXLink->setPen(pen);
+
+    newXLink->setStyleBegin("None");
+    newXLink->setStyleEnd("HeadFull");
+    newXLink->setRelation("system-isCloneOf");
+
+    reposition();
+
+    return newbi;
+
+}
+
 QColor VymModel::getXLinkColor()
 {
     XLink *xl = getSelectedXLink();
@@ -4674,7 +4939,8 @@ bool VymModel::relinkBranch(BranchItem *branch, BranchItem *dst, int num_dst)
     return relinkBranches(branches, dst, num_dst);
 }
 
-bool VymModel::relinkBranches(QList <BranchItem*> branches, BranchItem *dst, int num_dst)   
+bool VymModel::relinkBranches(QList <BranchItem*> branches, BranchItem *dst, int num_dst,
+                              TreeItem *selectAfter)
 {
     // qDebug() << "VM::relink " << branches.count() << " branches to " << headingText(dst) << "num_dst=" << num_dst;
 
@@ -4847,8 +5113,12 @@ bool VymModel::relinkBranches(QList <BranchItem*> branches, BranchItem *dst, int
     if (!saveStateBlocked)
         saveStateEndScript();
 
-    // Restore selection, which was lost when removing rows
-    select(selectedItems);
+    // Restore selection, which was lost when removing rows,
+    // or select what the caller asked for
+    if (selectAfter)
+        select(selectAfter);
+    else
+        select(selectedItems);
 
     return true;
 }
@@ -4881,11 +5151,11 @@ bool VymModel::moveSelectionToTarget(BranchItem *dst)
             nextSelection = pi;
     }
 
-    if (!relinkBranches(branches, dst, -1))
+    // Select nextSelection already while relinking. Selecting the moved
+    // branches would scroll the view to the destination and temporary
+    // unscroll it, if it is scrolled
+    if (!relinkBranches(branches, dst, -1, nextSelection))
         return false;
-
-    if (nextSelection)
-        select(nextSelection);
 
     QString repeatAction = QString("m = vym.currentMap();");
     repeatAction += QString(" dst = m.findBranchById(\"%1\");").arg(dst->getUuid().toString());
@@ -5150,7 +5420,6 @@ void VymModel::deleteKeepChildren(BranchItem *bi)   // FIXME-3 does not work rea
     }
 
     emptyXLinksTrash();
-
 }
 
 void VymModel::deleteChildren(BranchItem *bi)
@@ -5547,30 +5816,76 @@ void VymModel::unsetFlagByName(const QString &name, BranchItem *bi)
             toggleFlagByName(name, selbi);
 }
 
+void VymModel::setFlagByUid(const QUuid &uid, BranchItem *bi, bool useGroups, bool updateClones)
+{
+    QList <BranchItem*> selbis = getSelectedBranches(bi);
+
+    foreach (BranchItem* selbi, selbis) {
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi && updateClones) {
+            setFlagByUid(uid, pi, false);
+        } else {
+            // For undo save all currently set flags. (Independely of usage of flag groups)
+            QList <QUuid> oldFlags = selbi->activeFlagUids();
+            QStringList sl;
+            foreach (QUuid id, oldFlags)
+                sl << QString("\"%1\"").arg(id.toString());
+
+            QString uc = QString("setOnlyFlags([%1]);").arg(sl.join(","));
+
+            Flag *flag = selbi->setFlagByUid(uid, useGroups);
+            if (flag) {
+                QString fname = flag->getName();
+                QString rc = QString("toggleFlagByUid(\"%1\");").arg(uid.toString());
+                QString com = QString("Toggle flag %1 of %2").arg(fname, getObjectName(selbi));
+                logAction(rc, com, __func__);
+                saveStateBranch(selbi, uc, rc, com);
+
+                if (selbi->hasClones && updateClones)
+                    updateDataClones(selbi);
+
+                emitDataChanged(selbi);
+            } else
+                qWarning() << "VymModel::toggleFlag failed for flag with uid "
+                           << uid;
+        }
+    }
+    reposition();
+}
+
 void VymModel::toggleFlagByUid( const QUuid &uid, BranchItem *bi, bool useGroups)
 {
     QList <BranchItem*> selbis = getSelectedBranches(bi);
 
     foreach (BranchItem* selbi, selbis) {
-        // For undo save all currently set flags. (Independely of usage of flag groups)
-        QList <QUuid> oldFlags = selbi->activeFlagUids();
-        QStringList sl;
-        foreach (QUuid id, oldFlags)
-            sl << QString("\"%1\"").arg(id.toString());
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+            toggleFlagByUid(uid, pi, false);
+        } else {
+            // For undo save all currently set flags. (Independely of usage of flag groups)
+            QList <QUuid> oldFlags = selbi->activeFlagUids();
+            QStringList sl;
+            foreach (QUuid id, oldFlags)
+                sl << QString("\"%1\"").arg(id.toString());
 
-        QString uc = QString("setOnlyFlags([%1]);").arg(sl.join(","));
+            QString uc = QString("setOnlyFlags([%1]);").arg(sl.join(","));
 
-        Flag *flag = selbi->toggleFlagByUid(uid, useGroups);
-        if (flag) {
-            QString fname = flag->getName();
-            QString rc = QString("toggleFlagByUid(\"%1\");").arg(uid.toString());
-            QString com = QString("Toggle flag %1 of %2").arg(fname, getObjectName(selbi));
-            logAction(rc, com, __func__);
-            saveStateBranch(selbi, uc, rc, com);
-            emitDataChanged(selbi);
-        } else
-            qWarning() << "VymModel::toggleFlag failed for flag with uid "
-                       << uid;
+            Flag *flag = selbi->toggleFlagByUid(uid, useGroups);
+            if (flag) {
+                QString fname = flag->getName();
+                QString rc = QString("toggleFlagByUid(\"%1\");").arg(uid.toString());
+                QString com = QString("Toggle flag %1 of %2").arg(fname, getObjectName(selbi));
+                logAction(rc, com, __func__);
+                saveStateBranch(selbi, uc, rc, com);
+
+                if (selbi->hasClones)
+                    updateDataClones(selbi);
+
+                emitDataChanged(selbi);
+            } else
+                qWarning() << "VymModel::toggleFlag failed for flag with uid "
+                           << uid;
+        }
     }
     reposition();
 }
@@ -5647,18 +5962,28 @@ void VymModel::colorBranch(QColor c, BranchItem *bi)
 {
     QList<BranchItem *> selbis = getSelectedBranches(bi);
     foreach (BranchItem *selbi, selbis) {
-        QString uc = QString("colorBranch (\"%1\");")
-                      .arg(selbi->headingColor().name());
-        QString rc = QString("colorBranch (\"%1\");").arg(c.name());
-        QString com = QString("Set color of %1 to %2").arg(getObjectName(selbi), c.name());
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+            colorBranch(c, pi);
+        } else {
+            QString uc = QString("colorBranch (\"%1\");")
+                          .arg(selbi->headingColor().name());
+            QString rc = QString("colorBranch (\"%1\");").arg(c.name());
+            QString com = QString("Set color of %1 to %2").arg(getObjectName(selbi), c.name());
 
-        logAction(rc, com, __func__);
-        saveStateBranch(selbi, uc, rc, com);
-        selbi->setHeadingColor(c); // color branch
-        selbi->getBranchContainer()->updateUpLink();
-        emitDataChanged(selbi);
-        taskEditor->showSelection();
+            logAction(rc, com, __func__);
+            saveStateBranch(selbi, uc, rc, com);
+            selbi->setHeadingColor(c); // color branch
+            selbi->getBranchContainer()->updateUpLink();
+            emitDataChanged(selbi);
+
+            if (selbi->hasClones)
+                updateDataClones(selbi);
+        }
     }
+
+    taskEditor->showSelection();
+
     if (mapEditor)
         mapEditor->getScene()->update();
 }
@@ -5667,23 +5992,36 @@ void VymModel::colorSubtree(QColor c, BranchItem *bi)
 {
     QList<BranchItem *> selbis = getSelectedBranches(bi);
 
-    foreach (BranchItem *bi, selbis) {
-        QString bv = setBranchVar(bi);
-        QString uc = bv + "map.loadBranchReplace(\"UNDO_PATH\", b);";
-        QString rc = bv + QString("b.colorSubtree (\"%1\")").arg(c.name());
-        QString com = QString("Set color of %1 and children to %2").arg(getObjectName(bi), c.name());
-        logAction(rc, com, __func__);
+    foreach (BranchItem *selbi, selbis) {
+        BranchItem *pi = selbi->parentOfClone();
+        if (pi) {
+            colorBranch(c, pi);
+        } else {
+            QString bv = setBranchVar(bi);
+            QString uc = bv + "map.loadBranchReplace(\"UNDO_PATH\", b);";
+            QString rc = bv + QString("b.colorSubtree (\"%1\")").arg(c.name());
+            QString com = QString("Set color of %1 and children to %2").arg(getObjectName(bi), c.name());
+            logAction(rc, com, __func__);
 
-        saveState(uc, rc, com, bi);
+            saveState(uc, rc, com, bi);
 
-        BranchItem *prev = nullptr;
-        BranchItem *cur = nullptr;
-        nextBranch(cur, prev, true, bi);
-        while (cur) {
-            cur->setHeadingColor(c); // color links, color children
-            cur->getBranchContainer()->updateUpLink();
-            emitDataChanged(cur);
+            BranchItem *prev = nullptr;
+            BranchItem *cur = nullptr;
             nextBranch(cur, prev, true, bi);
+            while (cur) {
+                if (cur->isClone)
+                    colorBranch(c, cur);
+                else {
+                    cur->setHeadingColor(c); // color links, color children
+                    cur->getBranchContainer()->updateUpLink();
+                    emitDataChanged(cur);
+
+                    if (cur->hasClones)
+                        updateDataClones(cur);
+                }
+
+                nextBranch(cur, prev, true, bi);
+            }
         }
     }
     taskEditor->showSelection();
@@ -7111,6 +7449,11 @@ void VymModel::setBackgroundColor(QColor col)
 
     saveStateEndScript();
 
+    previewBackgroundColor(col);
+}
+
+void VymModel::previewBackgroundColor(const QColor &col)
+{
     mapDesignInt->setBackgroundColor(col);  // Used for backroundRole in TreeModel::data()
 
     vymView->updateColors();
@@ -7415,7 +7758,7 @@ void VymModel::downloadImage(const QUrl &url, BranchItem *bi)
 
     // FIXME-4 delete tmp file of image download after running script
     QString script;
-    script += QString("m = vym.currentMap();b = m.findBranchBySelection(\"%1\");")
+    script += QString("m = vym.currentMap();b = m.findBranchBySelection(\"%1\");")  // FIXME-2 Really use currentMap() here? Better save ID of map...  Actually id is saved in agent...
                   .arg(bi->getUuid().toString());
     script += QString("b.loadImage(\"$TMPFILE\");");
 
@@ -7431,17 +7774,16 @@ void VymModel::setSelectionPenColor(QColor col)
     if (!col.isValid())
         return;
 
+    // Use HexArgb, so that also the opacity is restored by undo/redo
     QPen selPen = mapDesignInt->selectionPen();
-    QString uc = QString("map.setSelectionPenColor (\"%1\");").arg(selPen.color().name());
-    QString rc = QString("map.setSelectionPenColor (\"%1\");").arg(col.name());
-    QString com = QString("Set pen color of selection box to %1").arg(col.name());
+    QString uc = QString("map.setSelectionPenColor (\"%1\");").arg(selPen.color().name(QColor::HexArgb));
+    QString rc = QString("map.setSelectionPenColor (\"%1\");").arg(col.name(QColor::HexArgb));
+    QString com = QString("Set pen color of selection box to %1").arg(col.name(QColor::HexArgb));
     logAction(rc, com, __func__);
     saveState(uc, rc, com);
 
     selPen.setColor(col);
-    mapDesignInt->setSelectionPen(selPen);
-    vymView->updateColors();
-    updateSelection(selModel->selection(), QItemSelection());
+    previewSelectionPen(selPen);
 }
 
 QColor VymModel::getSelectionPenColor() {
@@ -7459,9 +7801,7 @@ void VymModel::setSelectionPenWidth(qreal w)
     saveState(uc, rc, com);
 
     selPen.setWidth(w);
-    mapDesignInt->setSelectionPen(selPen);
-    vymView->updateColors();
-    updateSelection(selModel->selection(), QItemSelection());
+    previewSelectionPen(selPen);
 }
 
 qreal VymModel::getSelectionPenWidth() {
@@ -7473,21 +7813,38 @@ void VymModel::setSelectionBrushColor(QColor col)
     if (!col.isValid())
         return;
 
+    // Use HexArgb, so that also the opacity is restored by undo/redo
     QBrush selBrush = mapDesignInt->selectionBrush();
-    QString uc = QString("map.setSelectionBrushColor (\"%1\");").arg(selBrush.color().name());
-    QString rc = QString("map.setSelectionBrushColor (\"%1\");").arg(col.name());
-    QString com = QString("Set Brush color of selection box to %1").arg(col.name());
+    QString uc = QString("map.setSelectionBrushColor (\"%1\");").arg(selBrush.color().name(QColor::HexArgb));
+    QString rc = QString("map.setSelectionBrushColor (\"%1\");").arg(col.name(QColor::HexArgb));
+    QString com = QString("Set Brush color of selection box to %1").arg(col.name(QColor::HexArgb));
     logAction(rc, com, __func__);
     saveState(uc, rc, com);
 
     selBrush.setColor(col);
-    mapDesignInt->setSelectionBrush(selBrush);
-    vymView->updateColors();
-    updateSelection(selModel->selection(), QItemSelection());
+    previewSelectionBrush(selBrush);
 }
 
 QColor VymModel::getSelectionBrushColor() {
     return mapDesignInt->selectionBrush().color();
+}
+
+void VymModel::previewSelectionPen(const QPen &pen)
+{
+    mapDesignInt->setSelectionPen(pen);
+    updateSelectionBox();
+}
+
+void VymModel::previewSelectionBrush(const QBrush &brush)
+{
+    mapDesignInt->setSelectionBrush(brush);
+    updateSelectionBox();
+}
+
+void VymModel::updateSelectionBox()
+{
+    vymView->updateColors();
+    updateSelection(selModel->selection(), QItemSelection());
 }
 
 void VymModel::setHideTmpMode(TreeItem::HideTmpMode mode)

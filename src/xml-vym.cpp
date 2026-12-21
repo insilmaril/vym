@@ -425,6 +425,8 @@ void VymReader::readBranchOrMapCenter(File::LoadMode loadModeBranch, int insertP
             xml.name() == QLatin1String("htmlnote") ||
             xml.name() == QLatin1String("note"))
             readHeadingOrVymNote();
+        else if (xml.name() == QLatin1String("script"))
+            readScript();
         else if (xml.name() == QLatin1String("branch")) {
             // Going deeper we regard incoming data as "new", no inserts/replacements
             readBranchOrMapCenter(File::NewMap, -1);
@@ -455,7 +457,7 @@ void VymReader::readBranchOrMapCenter(File::LoadMode loadModeBranch, int insertP
     if (lastBranch->isScrolled() && lastBranch->branchCount() == 0)
         lastBranch->unScroll();
 
-    lastBranch->updateVisuals();
+    lastBranch->updateVisuals();    // FIXME-2 Really for every branch? compare readHeading..() below...
 
     lastBranch = lastBranch->parentBranch();
     lastBranch->setLastSelectedBranch(0);
@@ -623,6 +625,20 @@ void VymReader::readHeadingOrVymNote()
         raiseUnknownElementError();
 }
 
+void VymReader::readScript()
+{
+    Q_ASSERT(xml.isStartElement() && xml.name() == QLatin1String("script"));
+
+    if (!lastBranch) {
+        xml.raiseError("No branch available to set <script>.");
+        return;
+    }
+
+    // Script is saved as (CDATA) text of the element, this preserves
+    // newlines and backslashes
+    lastBranch->setScript(xml.readElementText());
+}
+
 void VymReader::readFrame()
 {
     Q_ASSERT(xml.isStartElement() && xml.name() == QLatin1String("frame"));
@@ -753,7 +769,7 @@ void VymReader::readUserFlag()
     QString a = "uuid";
     QString s = xml.attributes().value(a).toString();
     if (!s.isEmpty())
-        lastBranch->toggleFlagByUid(QUuid(s));
+        lastBranch->setFlagByUid(QUuid(s));
 
     if (xml.readNextStartElement()) {
         raiseUnknownElementError();
@@ -904,6 +920,10 @@ void VymReader::readXLink()
         s = attributeToString("styleEnd");
         if (!s.isEmpty())
             xl->setStyleEnd(s);
+
+        s = attributeToString("rel");
+        if (!s.isEmpty())
+            xl->setRelation(s);
 
         /* FIXME-4 better set control points via VymModel for saveState
          * (no longer include XLO then...)

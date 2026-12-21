@@ -15,6 +15,7 @@
 class QPrinter;
 class QJSEngine;
 
+class BranchItem;
 class HistoryWindow;
 class MapEditor;
 class TreeItem;
@@ -252,6 +253,7 @@ class Main : public QMainWindow {
     void editResetSelectionSize();
     void editRepeatLastAction();
     void editAddMapCenter();
+    void editAddClone();
     void editAddBranch();
     void editAddBranchBefore();
     void editAddBranchAbove();
@@ -306,7 +308,7 @@ class Main : public QMainWindow {
     void formatLinkStylePolyParabel();
     void formatBackground();
     void formatSelectLinkColor();
-    void formatSelectSelectionColor();
+    void formatSelection();
     void formatSelectFont();
     void formatToggleLinkColorHint();
     void formatHideLinkUnselected();
@@ -348,6 +350,7 @@ class Main : public QMainWindow {
     void settingsToggleWriteBackupFile();
     void settingsToggleUseLockFiles();
     void settingsToggleAnimation();
+    void settingsToggleExecuteCommand();
     void settingsToggleDownloads();
     bool settingsConfluence();
     bool settingsJIRA();
@@ -364,6 +367,8 @@ class Main : public QMainWindow {
     void setSlideEditorsVisibility(bool);
     void focusScriptEditor();
     void toggleScriptEditor();
+    void editBranchScript();    //! Edit script embedded in selected branch
+    void runBranchScript();     //! Run script embedded in selected branch
     void focusScriptOutput();
     void toggleScriptOutput();
     void focusHistory();
@@ -381,6 +386,7 @@ class Main : public QMainWindow {
     void updateHeading(const VymText &vt);
     void updateNoteText(const VymText &vt);
     void updateNoteEditor(TreeItem *ti);
+    void updateScriptEditor(BranchItem *bi);
     void updateHeadingEditor(TreeItem *ti = nullptr);
     void selectInNoteEditor(QString s, int i);
     void setFocusMapEditor();
@@ -515,6 +521,8 @@ class Main : public QMainWindow {
     QMenu *fileLastMapsMenu;
     QMenu *fileImportMenu;
     QMenu *fileExportMenu;
+    QMenu *fileExportProjectsMenu;
+    QMenu *fileExportTextMenu;
 
     QMenu *fileMenu;
     QMenu *editMenu;
@@ -615,6 +623,7 @@ class Main : public QMainWindow {
 
   public:
     QAction *actionAddMapCenter;
+    QAction *actionAddClone;
 
   private:
     QAction *actionAddBranch;
@@ -658,7 +667,7 @@ class Main : public QMainWindow {
     QAction *actionFormatLinkColorHint;
     QAction *actionFormatBackground;
     QAction *actionFormatLinkColor;
-    QAction *actionFormatSelectionColor;
+    QAction *actionFormatSelection;
     QAction *actionFormatFont;
 
     QAction *actionZoomIn;
@@ -732,6 +741,7 @@ class Main : public QMainWindow {
     QAction *actionSettingsToggleAutoLayout;
     QAction *actionSettingsWriteBackupFile;
     QAction *actionSettingsUseLockFiles;
+    QAction *actionSettingsToggleExecuteCommand;
     QAction *actionSettingsToggleDownloads;
     QAction *actionSettingsUseAnimation;
     QAction *actionSettingsJIRA;

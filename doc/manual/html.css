@@ -1,0 +1,9 @@
+body { max-width: 50em; margin: 2em auto; padding: 0 1em;
+       font-family: "DejaVu Sans", sans-serif; line-height: 1.5; }
+img { max-width: 100%; }
+kbd { border: 1px solid #888; border-radius: 3px; padding: 0 0.3em;
+      font-family: inherit; font-size: 0.9em; background: #f6f6f6; }
+div.hint { border: 1px solid #999; border-left: 6px solid #e0a000;
+           padding: 0.3em 1em; margin: 1em 0; background: #fffbea; }
+div.hint::before { content: "Hint:"; font-weight: bold; }
+pre { background: #f4f4f4; padding: 0.5em; overflow-x: auto; }

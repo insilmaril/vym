@@ -44,6 +44,18 @@ class BranchItem : public MapItem {
     Task *getTask();
     Flag *taskFlag();
 
+  protected:
+    QString scriptInt;
+
+  public:
+    /*! \brief Set script embedded in branch
+
+    Returns true, if the system flag has changed and a reposition is required
+    */
+    bool setScript(const QString &s);
+    QString getScript() const;
+    bool hasScript() const;
+
   private:
     Task *task;
     BranchWrapper *branchWrapperInt;
@@ -80,6 +92,11 @@ class BranchItem : public MapItem {
     virtual BranchItem *
     getLastSelectedBranchAlt(); //! Used to return last selected branch left of
                                 //! a mapcenter
+
+  public:
+    bool isClone = false;
+    bool hasClones = false;
+    BranchItem* parentOfClone();
 
   public:
     TreeItem *findMapItem(

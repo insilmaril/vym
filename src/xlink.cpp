@@ -26,6 +26,9 @@ XLink::~XLink()
 {
     //std::cout << "Destr XLink" << this << std::endl << std::flush;
 
+    // Make sure no clone flags are left
+    setRelation("");
+
     delete (xlo);
 
     if (xlinkWrapperInt) {
@@ -121,10 +124,15 @@ void XLink::unsetXLinkItem(XLinkItem *xli)
 {
     // If deleting XLink is triggered from destructor of XLinkItem,
     // VymModel will not try to delete XLinkItem a second time
+
+    //qDebug() << __func__ << "xli=" << xli;
+
     if (xli == beginXLinkItemInt) {
         beginXLinkItemInt = nullptr;
+        beginBranch = nullptr;
     } else if (xli == endXLinkItemInt) {
         endXLinkItemInt = nullptr;
+        endBranch = nullptr;
     }
     stateInt = deleteXLink;
 }
@@ -171,6 +179,37 @@ QString XLink::getStyleEndString()
         return ArrowObj::styleToString(xlo->getStyleEnd());
     else
         return QString();
+}
+
+void XLink::setRelation(const QString &r)
+{
+    relationInt = r;
+    if (relationInt == "system-isCloneOf") {
+        if (beginBranch && endBranch) {
+            beginBranch->isClone = true;
+            endBranch->hasClones = true;
+            beginBranch->activateSystemFlagByName("system-clone");
+            endBranch->activateSystemFlagByName("system-clone-original");
+            model->updateDataClones(endBranch);
+            model->emitDataChanged(endBranch);
+        }
+    } else {
+        if (beginBranch) {
+            beginBranch->isClone = false;
+            beginBranch->deactivateSystemFlagByName("system-clone");
+            model->emitDataChanged(beginBranch);
+        }
+        if (endBranch) {
+            endBranch->hasClones = false;
+            endBranch->deactivateSystemFlagByName("system-clone-original");
+            model->emitDataChanged(endBranch);
+        }
+    }
+}
+
+QString XLink::relation()
+{
+    return relationInt;
 }
 
 bool XLink::activate()
@@ -229,6 +268,9 @@ QString XLink::saveToDir()
                 attrs << attribute("styleBegin", ArrowObj::styleToString(xlo->getStyleBegin()));
                 attrs << attribute("styleEnd", ArrowObj::styleToString(xlo->getStyleEnd()));
             }
+            if (!relationInt.isEmpty())
+                attrs << attribute("rel", relationInt);
+
             attrs << attribute("uuid", uuid.toString());
 
             s = singleElement("xlink", attrs.join(""));

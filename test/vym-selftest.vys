@@ -11,6 +11,7 @@ all_tests = [
   "adding_maps",
   "copy_paste",
   "delete_parts",
+  "execute",
   "export",         // FIXME WIP
   "extrainfo",
   "frames",
@@ -24,6 +25,7 @@ all_tests = [
   "notes",
   "references",
   "saving",
+  "scripts",
   "scrolling",
   "standard_flags",
   "user_flags",
@@ -36,7 +38,7 @@ not_yet_ported_tests = [
 ];
 
 tests = all_tests;
-//tests = ["saving"];
+//tests = ["execute"];
 
 
 var verbosity = 0;
@@ -568,6 +570,35 @@ function test_delete_parts()
   expect("Undo remove mapCenter: number of centers increased", map.centerCount(), n);
   expect("Undo remove mapCenter: x position is unchanged", center_1.getPosX(), x);
   expect("Undo remove mapCenter: y position is unchanged", center_1.getPosY(), y);
+
+  closeCurrentMap();
+}
+
+function test_execute()
+{
+  heading("Execute external command:");
+  let map = initMap(testMapDefault);
+
+  // Foreground execution with arguments: echo should return its argument
+  let r = map.execute("echo", false, ["hello"]);
+  expect("execute returns exitCode 0", r.exitCode, 0);
+  vym.print("execute output: " + r.output);
+  expectInclude("execute output contains argument", r.output, "hello");
+
+  // Foreground execution without arguments (args is optional)
+  r = map.execute("true", false);
+  expect("execute of 'true' returns exitCode 0", r.exitCode, 0);
+
+  // Non-zero exit code is reported back
+  r = map.execute("false", false);
+  expectNot("execute of 'false' returns non-zero exitCode", r.exitCode, 0);
+
+  // Background execution is not implemented yet: returns an error result
+  r = map.execute("echo", true, ["background"]);
+  expectNot("background execute is not implemented yet (non-zero exitCode)",
+            r.exitCode, 0);
+  expectInclude("background execute reports not implemented", r.output,
+                "not implemented");
 
   closeCurrentMap();
 }
@@ -1225,53 +1256,44 @@ function test_moving_parts()
 
   map.undo();
   map.select(center_0_string);
-  center_0 = map.selectedBranch();  
+  center_0 = map.selectedBranch();
   expect("Undo RelinkTo pos 1: branchCount of center", center_0.branchCount(), 2);
 
-  closeCurrentMap();
-}
+  // Move to target
+  main_A = map.findBranchBySelection(main_A_string);
+  main_B = map.findBranchBySelection(main_B_string);
 
-function test_moving_parts()
-{
-  heading("Moving parts");
-  let map = initMap(testMapDefault);
+  n_A = main_A.branchCount();
+  n_B = main_B.branchCount();
 
-  map.select(branch_0Aa_string);
-  branch_0Aa  = map.selectedBranch();
-  branch_0Aa.moveDown();
-  expect("Moving down", branch_0Aa.getNum(), 1);
-  map.undo();
-  expect("Undo Moving down", branch_0Aa.getNum(), 0);
+  // After moving, the sibling following the moved branch is selected,
+  // so that the view stays at the original position
+  branch_0Aa = map.findBranchBySelection(branch_0Aa_string);
+  branch_0Ab = map.findBranchBySelection(branch_0Ab_string);
+  uid_0Ab = branch_0Ab.getUid();
 
-  map.select(branch_0Ab_string);
-  branch_0Ab  = map.selectedBranch();
-  branch_0Ab.moveUp();
-  expect("Moving up", branch_0Ab.getNum(), 0);
-  map.undo();
-  expect("Undo moving up", branch_0Ab.getNum(), 1);
-
-  map.select(main_B_string);
-  main_B = map.selectedBranch();
-  n = main_B.branchCount();
-  branch_0Aa.relinkToBranch(main_B);
-  expect("RelinkTo " + main_B.headingText() + ": branchCount increased there",  main_B.branchCount(), n + 1);
+  branch_0Aa.select();
+  ok = map.moveSelectionToTarget(main_B);
+  expect("moveSelectionToTarget succeeded", ok, true);
+  expect("Move to target: moved branch left original parent", main_A.branchCount(), n_A - 1);
+  expect("Move to target: moved branch arrived at target", main_B.branchCount(), n_B + 1);
+  expect("Move to target: next sibling of moved branch is selected", map.selectedBranch().getUid(), uid_0Ab);
 
   map.undo();
-  expect("Undo: RelinkTo " + main_B.headingText() + ": branchCount decreased there", main_B.branchCount(), n);
+  expect("Undo move to target: branchCount of original parent", main_A.branchCount(), n_A);
+  expect("Undo move to target: branchCount of target", main_B.branchCount(), n_B);
 
-  // map.select(main_A_string);
-  // main_A = map.selectedBranch();
-  // err = map.relinkBranchTo(branch_0Aa,0,0,0);
-  //FIXME-5 disabled, error not supported atm expect_error "RelinkTo myself fails.", err);
+  // Without a sibling left the parent of the moved branch is selected
+  uid_A = main_A.getUid();
+  while (main_A.branchCount() > 1) {
+    map.findBranchBySelection(main_A_string + ",bo:1").select();
+    map.moveSelectionToTarget(main_B);
+  }
 
-  n = branch_0Aa.branchCount();
-  main_B.relinkToBranchAt(branch_0Aa, 1);
-  expect("RelinkTo moves '" + main_B.headingText() + "' to '" + branch_0Aa.headingText() + "', pos 1: branchCount increased there",  branch_0Aa.branchCount(), n + 1);
-
-  map.undo();
-  map.select(center_0_string);
-  center_0 = map.selectedBranch();  
-  expect("Undo RelinkTo pos 1: branchCount of center", center_0.branchCount(), 2);
+  map.findBranchBySelection(main_A_string + ",bo:0").select();
+  map.moveSelectionToTarget(main_B);
+  expect("Move to target: original parent has no branches left", main_A.branchCount(), 0);
+  expect("Move to target: parent of moved branch is selected", map.selectedBranch().getUid(), uid_A);
 
   closeCurrentMap();
 }
@@ -1482,6 +1504,72 @@ function test_saving()
 
   b = map.findBranchBySelection(main_A_string);
   expect( "Save selection: After loading of '" + mapName + " the main branch is named 'branch a1'", b.headingText(), "branch a1");
+
+  closeCurrentMap();
+}
+
+function test_scripts()
+{
+  heading("Scripts embedded in branches:");
+  map = initMap(testMapDefault);
+
+  b = map.findBranchBySelection(main_A_string);
+  expect("Branch has no script initially", b.hasScript(), false);
+
+  // Use a script containing quotes, a newline and a backslash sequence,
+  // all of them need to survive setting, saving and undo/redo
+  script = 'vym.print("Hello");\nlet s = "a\\nb";';
+
+  b.setScript(script);
+  expect("setScript: branch has script", b.hasScript(), true);
+  expect("setScript: script unchanged", b.getScript(), script);
+
+  // Reselect
+  map.select(center_0_string);
+  b.select();
+  expect("After reselect: script unchanged", b.getScript(), script);
+
+  // Undo & redo
+  map.undo();
+  b = map.findBranchBySelection(main_A_string);
+  expect("Undo setScript: script removed", b.hasScript(), false);
+
+  map.redo();
+  b = map.findBranchBySelection(main_A_string);
+  expect("Redo setScript: script restored", b.getScript(), script);
+
+  // Copy & paste
+  b.select();
+  map.copy();
+  map.paste();
+  b = map.findBranchBySelection(main_A_string);
+  b.selectLastChildBranch();
+  b_pasted = map.selectedBranch();
+  expect("After copy/paste: script unchanged", b_pasted.getScript(), script);
+
+  // Save & load
+  mapName = "test-script.vyp";
+  fn = testDir + "/" + mapName;
+  b = map.findBranchBySelection(main_A_string);
+  b.select();
+  map.setSaveAsBackgroundProcess(false);
+  ok = map.saveSelection(fn);
+  expect("Saved selection with script to '" + fn + "'", ok, true);
+
+  closeCurrentMap();
+
+  map = initMap(testDir + "/" + mapName);
+  b = map.findBranchBySelection(center_0_string);
+  expect("After loading '" + mapName + "': branch still has script", b.hasScript(), true);
+  expect("After loading '" + mapName + "': script unchanged", b.getScript(), script);
+
+  // Delete script
+  b.setScript("");
+  expect("setScript(\"\") deletes script", b.hasScript(), false);
+
+  map.undo();
+  b = map.findBranchBySelection(center_0_string);
+  expect("Undo deleting of script restores script", b.getScript(), script);
 
   closeCurrentMap();
 }
@@ -1814,6 +1902,7 @@ if (tests.includes("adding_maps"))    { test_adding_maps(); }
 if (tests.includes("attributes"))     { test_attributes(); }
 if (tests.includes("copy_paste"))     { test_copy_paste(); }
 if (tests.includes("delete_parts"))   { test_delete_parts(); }
+if (tests.includes("execute"))        { test_execute(); }
 if (tests.includes("export"))         { test_export(); }
 if (tests.includes("extrainfo"))      { test_extrainfo(); }
 if (tests.includes("frames"))         { test_frames(); }
@@ -1827,6 +1916,7 @@ if (tests.includes("moving_parts"))   { test_moving_parts(); }
 if (tests.includes("notes"))          { test_notes(); }
 if (tests.includes("references"))     { test_references(); }
 if (tests.includes("saving"))         { test_saving(); }
+if (tests.includes("scripts"))        { test_scripts(); }
 if (tests.includes("scrolling"))      { test_scrolling(); }
 if (tests.includes("slides"))         { test_slides(); }
 if (tests.includes("standard_flags")) { test_standard_flags(); }

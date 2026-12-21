@@ -1,15 +1,16 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define __VYM_VERSION "3.0.1"
+#define __VYM_VERSION "3.0.503"
 
-#define __VYM_NAME "VYM"
+//#define __VYM_NAME "VYM"
+#define __VYM_NAME "VYMng"
 #define __VYM_HOME "http://www.insilmaril.de/vym"
 
-#define __VYM_CODE_QUALITY "Production"
-//#define __VYM_CODE_QUALITY "*Experimental*"
+//#define __VYM_CODE_QUALITY "Production"
+#define __VYM_CODE_QUALITY "*Experimental*"
 //#define __VYM_CODE_QUALITY "*Beta*"
 
-#define __VYM_CODENAME "Save the climate day"
+#define __VYM_CODENAME "Feature branch with features: Clones, YT, TE controls, external commands"
 
 #endif
