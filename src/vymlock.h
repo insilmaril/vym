@@ -11,7 +11,7 @@ class VymLock {
     VymLock(const QString &fn);
     ~VymLock();
     void init();
-    bool tryLock();
+    bool tryLock(bool createLockFile = true);
     LockState getState();
     bool releaseLock();
     bool removeLockForced();
