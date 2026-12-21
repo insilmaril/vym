@@ -60,11 +60,21 @@ Uwe Drechsel - December 2026
 ### Features
  * Slovenian translation by Matjaž Jeran
  * Markdown version of the manual with Pandoc build for PDF and HTML
- * [#241](https://github.com/insilmaril/vym/pull/241) New setting "Use lockfiles for opened maps". If disabled, no lockfiles are created and own lockfiles of opened maps are removed. If enabled again, lockfiles are created for opened maps. Lockfiles of others are still respected.
+ * [#241](https://github.com/insilmaril/vym/pull/241) New setting "Use
+   lockfiles for opened maps". If disabled, no lockfiles are created and
+   own lockfiles of opened maps are removed. If enabled again, lockfiles
+   are created for opened maps. Lockfiles of others are still respected.
+ * [#242](https://github.com/insilmaril/vym/pull/242) SVG images and
+   flags are kept in memory instead of being copied to a cache directory
+   in the temp dir. Saved SVGs are byte-identical to the original.
 
 ### Bugfixes
- * [#230](https://github.com/insilmaril/vym/issues/230) Input text box keeps growing with every new entry
+ * [#230](https://github.com/insilmaril/vym/issues/230) Input text box
+   keeps growing with every new entry
  * Selection boxes are updated immediately when changing their colors
+ * [#242](https://github.com/insilmaril/vym/pull/242) "Save image" of an
+   SVG image now overwrites an existing file after confirmation (before
+   nothing was written)
 
 ## Version 3.0.502
 ### Features
