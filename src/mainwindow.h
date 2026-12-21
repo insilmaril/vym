@@ -740,6 +740,7 @@ class Main : public QMainWindow {
     QAction *actionSettingsShowParentsLevelFindResults;
     QAction *actionSettingsToggleAutoLayout;
     QAction *actionSettingsWriteBackupFile;
+    QAction *actionSettingsUseLockFiles;
     QAction *actionSettingsToggleExecuteCommand;
     QAction *actionSettingsUseLockFiles;
     QAction *actionSettingsToggleDownloads;
