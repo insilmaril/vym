@@ -2,6 +2,7 @@
 
 #include <QDebug>
 #include <QIcon>
+#include <QPainter>
 
 #include "branch-container.h"
 #include "branchitem.h"
@@ -10,7 +11,6 @@
 #include "link-container.h"
 #include "mapdesign.h"
 
-extern QDir cacheDir;
 extern ulong imageLastID;
 
 /////////////////////////////////////////////////////////////////
@@ -26,12 +26,16 @@ ImageContainer::~ImageContainer()
 {
     // qDebug() << "Destr ImageContainer  this=" << this << "  imageType = " << imageType ;
     if (imageItem) imageItem->unlinkImageContainer();
+
+    // Delete svgItem before svgData releases the shared renderer
+    delete svgItem;
+    svgItem = nullptr;
 }
 
 QSvgRenderer* ImageContainer::svgRenderer()
 {
-    if (svgItem)
-        return svgItem->renderer();
+    if (svgData)
+        return svgData->renderer.get();
     else
         return nullptr;
 }
@@ -47,10 +51,10 @@ void ImageContainer::copy(ImageContainer *other)
     switch (other->imageType) {
         case ImageContainer::SVG:
         case ImageContainer::ClonedSVG:
-            if (!other->svgCachePath.isEmpty()) {
-                //qDebug() << __func__ << "copying from " << other->svgCachePath;
+            if (other->svgData) {
+                svgData = other->svgData;
                 svgItem = new QGraphicsSvgItem(this);
-                svgItem->setSharedRenderer(other->svgRenderer());
+                svgItem->setSharedRenderer(svgData->renderer.get());
                 imageType = ImageContainer::ClonedSVG;
                 QRectF r = svgItem->boundingRect();
 
@@ -59,7 +63,7 @@ void ImageContainer::copy(ImageContainer *other)
                 setRect(mapFromItem(svgItem, svgItem->boundingRect()).boundingRect());
             }
             else
-                qWarning() << "ImgObj::copy svg: no svgCachePath available.";
+                qWarning() << "ImgObj::copy svg: no svgData available.";
 
             break;
         case ImageContainer::Pixmap: {
@@ -143,20 +147,32 @@ bool ImageContainer::load(const QString &fn)
     }
 
     if (fn.toLower().endsWith(".svg")) {
-        svgItem = new QGraphicsSvgItem(fn, this);
+        // Keep original data in memory, Qt cannot write svg back once parsed.
+        // (Previously the file was copied to a cache directory, which may
+        // trigger ransomware heuristics of security software on Windows)
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "ImageContainer::load (" << fn
+                       << ") could not open file:" << file.errorString();
+            return false;
+        }
+
+        auto data = QSharedPointer<SvgData>::create();
+        data->bytes = file.readAll();
+        file.close();
+
+        data->renderer = std::make_unique<QSvgRenderer>(data->bytes);
+        if (!data->renderer->isValid()) {
+            qWarning() << "ImageContainer::load (" << fn
+                       << ") is not a valid svg";
+            return false;
+        }
+
+        svgData = data;
+        svgItem = new QGraphicsSvgItem(this);
+        svgItem->setSharedRenderer(svgData->renderer.get());
 
         imageType = ImageContainer::SVG;
 
-        // Copy original file to cache
-        QFile svgFile(fn);
-        QString newPath = cacheDir.path() + "/" + QString().number(imageID) +
-                          "-" + basename(fn);
-        if (!svgFile.copy(newPath)) {
-            qWarning() << "ImageContainer::load (" << fn
-                       << ") could not be copied to " << newPath;
-        }
-
-        svgCachePath = newPath;
         QRectF r = svgItem->boundingRect();
 
         // Center svg
@@ -190,13 +206,16 @@ bool ImageContainer::save(const QString &fn)
     switch (imageType) {
         case ImageContainer::SVG:
         case ImageContainer::ClonedSVG:
-            if (svgItem) {
-                QFile svgFile(svgCachePath);
-                if (!QFile(fn).exists() && !svgFile.copy(fn)) {
-                    qWarning() << "ImageContainer::save  failed to copy " << svgCachePath
-                               << " to " << fn;
+            if (svgData) {
+                // Write original svg data unchanged
+                QFile svgFile(fn);
+                if (!svgFile.open(QIODevice::WriteOnly) ||
+                    svgFile.write(svgData->bytes) != svgData->bytes.size()) {
+                    qWarning() << "ImageContainer::save  failed to write svg to "
+                               << fn << svgFile.errorString();
                     return false;
                 }
+                svgFile.close();
             }
             return true;
             break;
@@ -246,7 +265,17 @@ QIcon ImageContainer::getIcon()
     switch (imageType) {
         case ImageContainer::SVG:
         case ImageContainer::ClonedSVG:
-            return QPixmap(svgCachePath);
+            if (svgData) {
+                QSize size = svgData->renderer->defaultSize();
+                if (size.isEmpty())
+                    return QIcon();
+                QPixmap pm(size);
+                pm.fill(Qt::transparent);
+                QPainter painter(&pm);
+                svgData->renderer->render(&painter);
+                painter.end();
+                return QIcon(pm);
+            }
             break;
         case ImageContainer::Pixmap:
             return QIcon(pixmapItem->pixmap());

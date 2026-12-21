@@ -232,7 +232,7 @@ QString ImageItem::saveToDir(const QString &tmpdir)
     QString url = "images/image-" + QString().number(itemID) +
           imageContainer->extension();
 
-    // And really save the image  (svgs will be copied from cache!)
+    // And really save the image (svgs are written from original data in memory)
     QString currentPath = tmpdir + "/" + url;
     if (!QFile(currentPath).exists())
         // Only save, if not already there
