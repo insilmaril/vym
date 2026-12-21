@@ -6722,8 +6722,17 @@ void Main::settingsToggleWriteBackupFile()
 
 void Main::settingsToggleUseLockFiles()
 {
-    settings.setValue("/system/useLockFiles",
-                      actionSettingsUseLockFiles->isChecked());
+    bool useLockFiles = actionSettingsUseLockFiles->isChecked();
+    settings.setValue("/system/useLockFiles", useLockFiles);
+
+    if (!useLockFiles) {
+        // Remove own lockfiles of all opened maps
+        for (int i = 0; i < tabWidget->count(); i++) {
+            VymModel *vm = view(i)->getModel();
+            if (vm)
+                vm->releaseVymLock();
+        }
+    }
 }
 
 void Main::settingsToggleAnimation()

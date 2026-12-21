@@ -1293,6 +1293,21 @@ bool VymModel::removeVymLock()
         return false;
 }
 
+bool VymModel::releaseVymLock()
+{
+    if (vymLock.getState() != VymLock::LockedByMyself)
+        // No own lockfile, nothing to do. Lockfiles of others are kept.
+        return true;
+
+    if (vymLock.releaseLock()) {
+        logInfo(QString("Removed lockfile for %1").arg(filePath), __func__);
+        return true;
+    }
+
+    logWarning(QString("Failed to remove lockfile for %1").arg(filePath), __func__);
+    return false;
+}
+
 bool VymModel::tryVymLock()
 {
     // Defaults for author and host in vymLock
@@ -1458,7 +1473,7 @@ void VymModel::fileChanged()
         if (readonly && vymLock.getState() != VymLock::LockedByMyself) {
             // unset readonly if lockfile is gone
             // but only, if map was LockedByOther before
-            if (vymLock.tryLock())
+            if (vymLock.tryLock(settings.value("/system/useLockFiles", true).toBool()))
                 setReadOnly(false);
         }
         else {

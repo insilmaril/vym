@@ -217,6 +217,7 @@ class VymModel : public TreeModel {
 
   public:
     bool tryVymLock();
+    bool releaseVymLock(); //! Remove own lockfile, if existing
     bool changeLock(const QString &newPath); //! Change lockfile to new path
     void setReadOnly(bool b);
     bool isReadOnly();
