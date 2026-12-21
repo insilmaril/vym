@@ -1308,6 +1308,34 @@ bool VymModel::releaseVymLock()
     return false;
 }
 
+bool VymModel::acquireVymLock()
+{
+    // Used when lockfiles are enabled again in settings. Unlike tryVymLock()
+    // no dialogs are shown, the map is already open.
+    if (filePath.isEmpty() || readonly)
+        // New map without file or map is readonly (locked by other or not
+        // writable) - nothing to do
+        return true;
+
+    if (vymLock.getState() == VymLock::LockedByMyself)
+        return true;
+
+    if (vymLock.getMapPath() != filePath)
+        vymLock.setMapPath(filePath);
+
+    if (vymLock.tryLock(true)) {
+        logInfo(QString("Created lockfile for %1").arg(filePath), __func__);
+        return true;
+    }
+
+    if (vymLock.getState() == VymLock::LockedByOther)
+        logWarning(QString("Could not create lockfile for %1, map is locked by \"%2\" on \"%3\"")
+                       .arg(filePath, vymLock.getAuthor(), vymLock.getHost()), __func__);
+    else
+        logWarning(QString("Could not create lockfile for %1").arg(filePath), __func__);
+    return false;
+}
+
 bool VymModel::tryVymLock()
 {
     // Defaults for author and host in vymLock

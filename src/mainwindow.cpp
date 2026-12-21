@@ -6725,11 +6725,13 @@ void Main::settingsToggleUseLockFiles()
     bool useLockFiles = actionSettingsUseLockFiles->isChecked();
     settings.setValue("/system/useLockFiles", useLockFiles);
 
-    if (!useLockFiles) {
-        // Remove own lockfiles of all opened maps
-        for (int i = 0; i < tabWidget->count(); i++) {
-            VymModel *vm = view(i)->getModel();
-            if (vm)
+    // Remove or create own lockfiles of all opened maps
+    for (int i = 0; i < tabWidget->count(); i++) {
+        VymModel *vm = view(i)->getModel();
+        if (vm) {
+            if (useLockFiles)
+                vm->acquireVymLock();
+            else
                 vm->releaseVymLock();
         }
     }
