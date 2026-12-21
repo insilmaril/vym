@@ -74,7 +74,6 @@ ulong itemLastID = 0;       // Unique ID for all items in all models
 ulong imageLastID = 0;      // Unique ID for caching images, also flags not in tree
 
 QDir tmpVymDir;             // All temp files go there, created in mainwindow
-QDir cacheDir;              // tmp dir with cached svg files in tmpVymDir
 QDir clipboardDir;          // Clipboard used in all mapEditors
 QString clipboardFileName;  // Clipboard used in all mapEditors
 
@@ -364,17 +363,6 @@ int main(int argc, char *argv[])
     }
 
     makeSubDirs(clipboardDir.path());
-
-    // Create directory for cached files, e.g. svg images
-    cacheDir.setPath(tmpVymDir.path() + "/cache");
-    if (!tmpVymDir.mkpath(cacheDir.path())) {
-        QString msg = "Failed to create cache directory cacheDir=" + cacheDir.path();
-        qWarning() << msg;
-        QMessageBox::warning(0, "Critical Error", msg);
-        exit(1);
-    }
-
-
 
     // Platform specific settings
     vymPlatform = QSysInfo::prettyProductName();

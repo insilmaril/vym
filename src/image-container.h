@@ -4,12 +4,27 @@
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsSvgItem>
+#include <QSharedPointer>
+#include <QSvgRenderer>
+
+#include <memory>
 
 #include "container.h"
 #include "linkable-container.h"
 #include "selectable-container.h"
 
 class ImageItem;
+
+/*! \brief Original data of an svg image and the renderer used to draw it
+ *
+ * Qt cannot write back an svg once it is parsed. So the original bytes are
+ * kept in memory and written unchanged when saving. Images cloned with
+ * ImageContainer::copy share the same SvgData.
+ */
+struct SvgData {
+    QByteArray bytes;
+    std::unique_ptr<QSvgRenderer> renderer;
+};
 
 /*! \brief Base class for images in containers, which can be pixmaps or svg
  *
@@ -55,7 +70,7 @@ class ImageContainer : public Container, public LinkableContainer, public Select
     QString originalFilenameInt;
 
     QGraphicsSvgItem *svgItem;
-    QString svgCachePath;
+    QSharedPointer<SvgData> svgData;  // Original svg, shared with clones
 
     QGraphicsPixmapItem *pixmapItem;
 
