@@ -400,6 +400,8 @@ Main::~Main()
                           actionSettingsAutoSelectNewBranch->isChecked());
         settings.setValue("/system/writeBackupFile",
                           actionSettingsWriteBackupFile->isChecked());
+        settings.setValue("/system/useLockFiles",
+                          actionSettingsUseLockFiles->isChecked());
 
         settings.setValue("/logfile/enabled", useActionLog);
         settings.setValue("/logfile/path", actionLogPath);
@@ -3593,6 +3595,17 @@ void Main::setupSettingsActions()
     settingsMenu->addAction(a);
     actionSettingsWriteBackupFile = a;
 
+    a = new QAction(tr("Use lockfiles for opened maps", "Settings action"), this);
+    a->setCheckable(true);
+    a->setChecked(settings.value("/system/useLockFiles", true).toBool());
+    a->setToolTip(tr("Create \"<map>.lock\" next to opened maps to warn other "
+                     "vym instances. Lockfiles of others are still respected, "
+                     "if disabled.", "Settings action"));
+    connect(a, SIGNAL(triggered()), this,
+            SLOT(settingsToggleUseLockFiles()));
+    settingsMenu->addAction(a);
+    actionSettingsUseLockFiles = a;
+
     a = new QAction(tr("Logfile settings", "Settings action") + "...", this);
     connect(a, SIGNAL(triggered()), this, SLOT(settingsActionLog()));
     settingsMenu->addAction(a);
@@ -6705,6 +6718,12 @@ void Main::settingsToggleWriteBackupFile()
 {
     settings.setValue("/system/writeBackupFile",
                       actionSettingsWriteBackupFile->isChecked());
+}
+
+void Main::settingsToggleUseLockFiles()
+{
+    settings.setValue("/system/useLockFiles",
+                      actionSettingsUseLockFiles->isChecked());
 }
 
 void Main::settingsToggleAnimation()

@@ -1310,7 +1310,7 @@ bool VymModel::tryVymLock()
         vymLock.setHost(defHost);
 
     // Now try to lock
-    if (!vymLock.tryLock()) {
+    if (!vymLock.tryLock(settings.value("/system/useLockFiles", true).toBool())) {
         if (debug)
             qDebug() << "VymModel::tryLock failed!";
         setReadOnly(true);
@@ -1381,7 +1381,7 @@ bool VymModel::changeLock(const QString &newPath)
         VymLock newLock;
         newLock = vymLock;
         newLock.setMapPath(newPath);    // Resets state for newLock to "Undefined"
-        if (!newLock.tryLock()) {
+        if (!newLock.tryLock(settings.value("/system/useLockFiles", true).toBool())) {
             logWarning(QString("Failed to create lock for %1").arg(newPath), __func__);
             return false;
         }
