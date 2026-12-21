@@ -348,6 +348,7 @@ class Main : public QMainWindow {
     void settingsShowParentsLevelFindResults();
     void settingsToggleAutoLayout();
     void settingsToggleWriteBackupFile();
+    void settingsToggleUseLockFiles();
     void settingsToggleAnimation();
     void settingsToggleExecuteCommand();
     void settingsToggleDownloads();
@@ -740,6 +741,7 @@ class Main : public QMainWindow {
     QAction *actionSettingsToggleAutoLayout;
     QAction *actionSettingsWriteBackupFile;
     QAction *actionSettingsToggleExecuteCommand;
+    QAction *actionSettingsUseLockFiles;
     QAction *actionSettingsToggleDownloads;
     QAction *actionSettingsUseAnimation;
     QAction *actionSettingsJIRA;

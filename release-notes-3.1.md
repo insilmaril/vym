@@ -60,6 +60,7 @@ Uwe Drechsel - December 2026
 ### Features
  * Slovenian translation by Matjaž Jeran
  * Markdown version of the manual with Pandoc build for PDF and HTML
+ * [#241](https://github.com/insilmaril/vym/pull/241) New setting "Use lockfiles for opened maps". If disabled, no lockfiles are created and own lockfiles of opened maps are removed. If enabled again, lockfiles are created for opened maps. Lockfiles of others are still respected.
 
 ### Bugfixes
  * [#230](https://github.com/insilmaril/vym/issues/230) Input text box keeps growing with every new entry

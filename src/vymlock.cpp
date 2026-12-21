@@ -32,8 +32,12 @@ void VymLock::init()
     state = Undefined;
 }
 
-bool VymLock::tryLock()
+bool VymLock::tryLock(bool createLockFile)
 {
+    // If createLockFile is false, existing lockfiles of others are still
+    // respected, but no own lockfile is written. Some security software
+    // (e.g. ransomware heuristics) flags creating "<file>.lock" next to
+    // user documents.
     QFile lockFile(lockPath);
     if (lockFile.exists()) {
         // File is already locked
@@ -57,6 +61,12 @@ bool VymLock::tryLock()
         }
         state = LockedByOther;
         return false;
+    }
+
+    if (!createLockFile) {
+        // No lockfile used: Map is not locked by anybody
+        state = Undefined;
+        return true;
     }
 
     if (!lockFile.open(QFile::WriteOnly | QFile::Text)) {
