@@ -2137,7 +2137,8 @@ void Main::setupEditActions()
     a->setStatusTip(tr("Hide all branches, except the selected one and its children", "Edit menu"));
     switchboard.addAction(a, "mapToggleFocus", Qt::SHIFT | Qt::Key_F, shortcutScope, sortDisplayTag);
     connect(a, SIGNAL(triggered()), this, SLOT(editToggleFocus()));
-    actionListBranches.append(a);
+    // Not part of actionListBranches: Leaving focus mode has to be possible
+    // without a selection, see Main::updateActions()
     a->setEnabled(false);
     a->setCheckable(true);
     addAction(a);
@@ -7430,12 +7431,6 @@ void Main::updateActions()
                 else
                     actionToggleScroll->setChecked(false);
 
-                // Enable focus action also, if no branch is selected,
-                // to be able to leave focus mode in any case
-                actionToggleFocus->setEnabled(
-                    selbi != nullptr || m->getFocusBranch() != nullptr);
-                actionToggleFocus->setChecked(m->getFocusBranch() != nullptr);
-
                 QString url;
                 if (selti) url = selti->url();
                 if (url.isEmpty()) {
@@ -7559,6 +7554,12 @@ void Main::updateActions()
             actionFormatColorBranch->setEnabled(true);
             actionFormatColorSubtree->setEnabled(true);
         }
+
+        // Focus mode: Independent of the selection, so that focus mode can
+        // also be left, if nothing is selected
+        bool focusActive = m->getFocusBranch() != nullptr;
+        actionToggleFocus->setEnabled(selbi != nullptr || focusActive);
+        actionToggleFocus->setChecked(focusActive);
     }
     else {
         // No map available
