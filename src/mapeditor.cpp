@@ -108,9 +108,11 @@ MapEditor::MapEditor(VymModel *vm)
     setStyleSheet("QGraphicsView:focus {" + editorFocusInStyle + "}");
 
     // Overlay in the upper left corner shown while focus mode is active.
-    // It is a child widget of the viewport (not part of the scene), so it
-    // never shows up in exports or prints.
-    focusIndicator = new QWidget(viewport());
+    // It is not part of the scene, so it never shows up in exports or prints.
+    // It is a child of the MapEditor and not of the viewport: When the view
+    // scrolls, QGraphicsView calls viewport()->scroll(), which would move
+    // child widgets of the viewport together with the map.
+    focusIndicator = new QWidget(this);
     focusIndicator->setObjectName("focusIndicator");
     QHBoxLayout *focusIndicatorLayout = new QHBoxLayout(focusIndicator);
     focusIndicatorLayout->setContentsMargins(8, 4, 4, 4);
@@ -2755,7 +2757,15 @@ void MapEditor::resizeEvent(QResizeEvent *e)
 
     // Keep the focus mode overlay in the upper left corner
     if (focusIndicator)
-        focusIndicator->move(10, 10);
+        placeFocusIndicator();
+}
+
+void MapEditor::placeFocusIndicator()
+{
+    // Upper left corner of the visible map area. The viewport is a sibling
+    // of the overlay, so the overlay has to be raised above it.
+    focusIndicator->move(viewport()->geometry().topLeft() + QPoint(10, 10));
+    focusIndicator->raise();
 }
 
 void MapEditor::updateFocusIndicator()
@@ -2775,9 +2785,8 @@ void MapEditor::updateFocusIndicator()
         tr("Focus: \"%1\"", "Overlay in MapEditor while focus mode is active")
             .arg(heading));
     focusIndicator->adjustSize();
-    focusIndicator->move(10, 10);
+    placeFocusIndicator();
     focusIndicator->show();
-    focusIndicator->raise();
 }
 
 void MapEditor::leaveFocusMode() { model->setFocusBranch(nullptr); }

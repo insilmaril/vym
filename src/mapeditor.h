@@ -294,6 +294,8 @@ class MapEditor : public QGraphicsView {
     void leaveFocusMode();       //!< Leave focus mode (button in the overlay)
 
   private:
+    void placeFocusIndicator(); //!< Move overlay to upper left of viewport
+
     QWidget *focusIndicator;    //!< Overlay shown while focus mode is active
     QLabel *focusIndicatorLabel; //!< Branch heading shown in the overlay
 };
