@@ -1,7 +1,7 @@
 VYM - View Your Mind (c) 2004-2026 by Uwe Drechsel
 ==================================================
 
-[![Windows build](https://github.com/insilmaril/vym/actions/workflows/windows.yml/badge.svg?branch=develop)](https://github.com/insilmaril/vym/actions/workflows/windows.yml?query=branch%3Adevelop)
+[![Windows build](https://github.com/insilmaril/vym/actions/workflows/windows.yml/badge.svg?branch=claude%2Fwindows-build)](https://github.com/insilmaril/vym/actions/workflows/windows.yml?query=branch%3Aclaude%2Fwindows-build)
 
 About
 -----
