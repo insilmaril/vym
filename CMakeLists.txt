@@ -97,7 +97,7 @@ if (GIT_FOUND)
             RESULT_VARIABLE RESULT
             OUTPUT_VARIABLE GIT_COMMIT_HASH)
 
-        string (STRIP ${GIT_BRANCH} GIT_BRANCH)
+        string (STRIP "${GIT_BRANCH}" GIT_BRANCH)     # Empty, if HEAD is detached
         string (STRIP ${GIT_COMMIT_HASH} GIT_COMMIT_HASH)
 
         message(STATUS "vym: git branch: \"${GIT_BRANCH}\" - commit ${GIT_COMMIT_HASH}")

@@ -1,0 +1,100 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.8.3
+
+jobs:
+  windows:
+    # Branches in this repository are already built by "push",
+    # so only build pull requests coming from forks
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Configure
+        shell: pwsh
+        env:
+          CXXFLAGS: /MP # Compile files in parallel
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/install"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          $version = (Select-String -Path src/version.h -Pattern '__VYM_VERSION "(.+)"').Matches[0].Groups[1].Value
+          $commit = git rev-parse --short HEAD
+          $name = "vym-$version-$commit-windows-x64"
+
+          cmake --install build --config Release
+
+          # On Windows vym looks for its data next to vym.exe
+          New-Item -ItemType Directory "dist/$name" | Out-Null
+          Copy-Item install/vym.exe "dist/$name"
+          Copy-Item -Recurse install/share/vym/* "dist/$name"
+          New-Item -ItemType Directory "dist/$name/doc" | Out-Null
+          Copy-Item doc/*.pdf "dist/$name/doc"
+          Copy-Item README.md, LICENSE.txt "dist/$name"
+
+          # Add Qt libraries and plugins
+          windeployqt --release --no-compiler-runtime "dist/$name/vym.exe"
+
+          # Add the MSVC runtime, so that users do not have to install it
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          $crt = Get-Item "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT" | Select-Object -Last 1
+          Copy-Item "$crt/*.dll" "dist/$name"
+
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Check package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "dist/${{ steps.package.outputs.name }}"
+
+          foreach ($f in 'translations/vym_de.qm', 'demos/default.vym', 'macros/macros.vys', 'icons', 'flags',
+                         'styles/vym.css', 'doc/vym.pdf', 'platforms/qwindows.dll', 'vcruntime140.dll') {
+              if (-not (Test-Path "$dir/$f")) { throw "Missing in package: $f" }
+          }
+
+          # Start vym without the Qt installation in reach
+          Get-ChildItem env: | Where-Object Name -match '^(QT|Qt6)' | ForEach-Object { Remove-Item "env:$($_.Name)" }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process "$dir/vym.exe" -ArgumentList '-v' -PassThru -RedirectStandardOutput version.txt
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'vym -v did not finish' }
+          Get-Content version.txt
+          if ($p.ExitCode -ne 0) { throw "vym -v failed with exit code $($p.ExitCode)" }
+          if (-not (Select-String -Quiet -Path version.txt -Pattern 'Version:')) { throw 'vym -v printed no version' }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist
+          if-no-files-found: error
